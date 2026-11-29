@@ -23,6 +23,8 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import kotlinx.coroutines.delay
 import org.recloud.music.R
+import org.recloud.music.network.VideoEntry
+import org.recloud.music.playback.fromAccountPlaylist
 import org.recloud.music.viewmodel.MusicModel
 
 @Composable
@@ -95,7 +97,7 @@ fun PlayerScreen(vm: MusicModel, opts: Map<String, String>) {
                 }
             }
             OutlinedButton({ picker.launch(arrayOf("audio/*")) }) { Text("Play audio files…") }
-            Text("YouTube videos pause when you leave this player. Audio files and Internet Archive tracks can keep playing with the screen locked.",
+            Text("Video pauses when you leave this screen. Return to the audio queue for background playback.",
                 style = MaterialTheme.typography.bodySmall)
             TextButton({ open("https://music.youtube.com/watch?v=" + video.id) }) {
                 Text("Open in YouTube Music")
@@ -224,6 +226,12 @@ fun PlayerScreen(vm: MusicModel, opts: Map<String, String>) {
                     )
                     Spacer(Modifier.width(8.dp))
                     Text("View queue · ${p.mediaItemCount}")
+                }
+                song?.youtubeId?.let { id ->
+                    TextButton({
+                        vm.openVideoQueue(listOf(VideoEntry(id, "video", song.title, song.artist)), 0,
+                            fromAccount = p.currentMediaItem?.fromAccountPlaylist == true)
+                    }) { Text("Watch video") }
                 }
                 if (song?.archived == true) {
                     val open = openLink()

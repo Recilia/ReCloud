@@ -64,7 +64,13 @@ fun ReCloudScreen(vm: MusicModel) {
     }
     MaterialTheme(colorScheme = colors) {
         var tab by rememberSaveable { mutableStateOf("Home") }
-        LaunchedEffect(vm.showVideo) { if (vm.showVideo > 0 && vm.video != null) tab = "Player" }
+        var lastPlayerRequest by rememberSaveable { mutableIntStateOf(vm.showVideo) }
+        LaunchedEffect(vm.showVideo) {
+            if (vm.showVideo != lastPlayerRequest) {
+                lastPlayerRequest = vm.showVideo
+                if (vm.showVideo > 0) tab = "Player"
+            }
+        }
         val holder = rememberSaveableStateHolder()
         val snack = remember { SnackbarHostState() }
         LaunchedEffect(vm.message) {
@@ -347,7 +353,7 @@ fun Search(vm: MusicModel, player: () -> Unit) {
                     {
                         val playable = results.filter { it.type == "video" }
                         val start = results.subList(0, index).count { it.type == "video" }
-                        vm.openVideoQueue(playable, start)
+                        vm.playYouTubeQueue(playable, start)
                         player()
                     },
                 )
