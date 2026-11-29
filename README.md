@@ -13,7 +13,7 @@ stream music without needing a modern OS.
 
 ## Android
 
-ReCloud for Android is a native Kotlin and Compose app for Android 8.0 or newer. It plays personal audio and licensed Internet Archive recordings through Android's media session. Public YouTube search, channel and playlist browsing use the YouTube Data API. Supported YouTube videos play in a visible embedded player. A pasted video link can open the player without a search key.
+ReCloud for Android is a native Kotlin and Compose app for Android 8.0 or newer. It plays personal audio and licensed Internet Archive recordings through Android's media session. Public YouTube search, channel and playlist browsing use the YouTube Data API. Public YouTube tracks stream through the native music player and continue with the phone locked. ReCloud uses the guest player request from the original iOS app to resolve a fresh media URL. It prefers audio-only formats and can play the audio track of a combined MP4. **Watch video** opens the foreground embedded player when desired. A pasted video link can open the player without a search key.
 
 **Install.** Download the `ReCloud-debug` artifact from a successful **Android build** run in GitHub Actions, extract the ZIP, and open `app-debug.apk` on your phone. Allow installation from the app you used to open it if Android prompts. For a local build, use the APK path below. Debug builds signed by different machines or CI runs can have different certificates. Use a consistent signing key to distribute updates that retain library data.
 

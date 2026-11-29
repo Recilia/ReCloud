@@ -101,7 +101,7 @@ private fun AccountPlaylist(
             val queue = reader.loadAll()
             if (session == vm.accountSession && queue.isNotEmpty()) {
                 val selected = if (shuffle) queue.indices.random() else start
-                vm.openVideoQueue(queue, selected, shuffle, fromAccount = true)
+                vm.playYouTubeQueue(queue, selected, shuffle, fromAccount = true)
             }
         }
     LaunchedEffect(reader) { request(false, reader::loadNext) }

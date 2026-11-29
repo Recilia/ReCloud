@@ -20,6 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.recloud.music.auth.EncryptedPreference
 import org.recloud.music.data.*
+import org.recloud.music.network.VideoEntry
 import org.recloud.music.database.Library
 import org.recloud.music.playback.MusicService
 import org.recloud.music.playback.media
@@ -34,24 +35,24 @@ class DeviceTest {
     private val app = instrument.targetContext.applicationContext as ReCloud
 
     @Test
-    fun selectingDuplicateInMixedPlaylistKeepsItsVideoQueuePosition() {
+    fun selectingDuplicateInMixedPlaylistKeepsItsNativeQueuePosition(): Unit = runBlocking {
         val repeated = Song("yt-01234567890", "Repeated")
         val other = Song("yt-09876543210", "Other")
         val songs = listOf(repeated, Song("local-example", "Local"), other, repeated)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            scenario.onActivity { activity ->
-                val model = ViewModelProvider(activity)[MusicModel::class.java]
-                model.play(songs, at = 3)
-                assertEquals(listOf("Repeated", "Other", "Repeated"), model.videoOrder.map { model.videoQueue.getValue(it).title })
-                assertEquals(2, model.videoPosition)
-                val session = model.showVideo
-                model.updateVideoPosition(session, 1)
-                assertEquals("Other", model.video?.title)
-                model.play(listOf(repeated, other), shuffle = true)
-                val start = model.videoPosition
-                model.updateVideoPosition(session, 1 - start)
-                assertEquals(start, model.videoPosition)
-                assertTrue(model.videoShuffled)
+            lateinit var model: MusicModel
+            scenario.onActivity { model = ViewModelProvider(it)[MusicModel::class.java] }
+            withTimeout(10000) {
+                while (withContext(Dispatchers.Main) { model.controller == null }) delay(50)
+                withContext(Dispatchers.Main) { model.play(songs, at = 3) }
+                while (withContext(Dispatchers.Main) { model.controller!!.mediaItemCount != 4 }) delay(50)
+            }
+            scenario.onActivity {
+                val p = model.controller!!
+                assertEquals(songs.map { it.id }, (0 until p.mediaItemCount).map { p.getMediaItemAt(it).mediaId })
+                assertEquals(3, p.currentMediaItemIndex)
+                assertNull(model.video)
+                p.clearMediaItems()
             }
         }
     }
@@ -64,7 +65,7 @@ class DeviceTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity {
                 val model = ViewModelProvider(it)[MusicModel::class.java]
-                model.play(playlist, 2)
+                model.openVideoQueue(playlist.map { VideoEntry(it.youtubeId!!, "video", it.title, it.artist) }, 2)
                 model.moveVideo(2, 0)
                 assertEquals(2, model.videoPosition)
                 assertEquals(listOf(2, 0, 1), model.videoOrder)

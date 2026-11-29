@@ -25,6 +25,7 @@ import org.recloud.music.network.*
 import org.recloud.music.playback.MusicService
 import org.recloud.music.playback.VideoListening
 import org.recloud.music.playback.media
+import org.recloud.music.playback.fromAccountPlaylist
 
 class MusicModel(application: Application) : AndroidViewModel(application), Player.Listener {
     val app = application as ReCloud
@@ -373,6 +374,9 @@ class MusicModel(application: Application) : AndroidViewModel(application), Play
 
     private fun clearAccountQueue() {
         if (accountQueue) closeVideo()
+        controller?.let { p ->
+            if ((0 until p.mediaItemCount).any { p.getMediaItemAt(it).fromAccountPlaylist }) p.clearMediaItems()
+        }
     }
 
     fun closeVideo() {
@@ -442,6 +446,7 @@ class MusicModel(application: Application) : AndroidViewModel(application), Play
     }
 
     fun addToQueue(song: Song, fromAccount: Boolean) {
+        if (video == null) return play(listOf(song), append = true, fromAccount = fromAccount)
         val id = song.youtubeId ?: return play(listOf(song), append = true)
         val entry = VideoEntry(id, "video", song.title, song.artist)
         if (videoQueue.isEmpty()) {
@@ -456,42 +461,47 @@ class MusicModel(application: Application) : AndroidViewModel(application), Play
         notice("Added to YouTube queue")
     }
 
-    fun play(list: List<Song>, at: Int = 0, shuffle: Boolean = false, append: Boolean = false) {
+    fun playYouTubeQueue(entries: List<VideoEntry>, start: Int, shuffle: Boolean = false, fromAccount: Boolean = false) {
+        if (start !in entries.indices) return
+        playNative(entries.map { Song("yt-" + it.id, it.title, it.artist) }, start, shuffle, false, fromAccount)
+    }
+
+    fun play(list: List<Song>, at: Int = 0, shuffle: Boolean = false, append: Boolean = false, fromAccount: Boolean = false) {
         if (list.isEmpty()) return
         val index = if (shuffle) list.indices.random() else at.coerceIn(list.indices)
-        val selected = list[index]
-        val preceding = list.subList(0, index)
-        if (selected.youtubeId != null) {
-            val entries = list.mapNotNull { song ->
-                song.youtubeId?.let { VideoEntry(it, "video", song.title, song.artist) }
-            }
-            openVideoQueue(entries, preceding.count { it.youtubeId != null }, shuffle)
-            if (entries.size != list.size)
-                notice("Playing the YouTube entries in this list.")
-            return
-        }
-        val audio = list.filter { it.youtubeId == null }
-        if (audio.size != list.size) notice("Playing the audio entries in this list.")
+        playNative(list, index, shuffle, append, fromAccount)
+    }
+
+    private fun playNative(list: List<Song>, index: Int, shuffle: Boolean, append: Boolean, fromAccount: Boolean) {
         val player = controller ?: return notice("Player is connecting. Try again.")
+        val session = accountSession
+        val owner = if (fromAccount) activeAccount?.name?.let(::digest) ?: return else null
         task {
-            store.db.withTransaction { list.forEach { dao.put(it) } }
-            val items = audio.map { it.media() }
-            if (append) {
+            val items = store.db.withTransaction {
+                list.map { song ->
+                    val saved = if (song.youtubeId != null) dao.song(song.id) else null
+                    if (saved == null) dao.put(song)
+                    (saved ?: song).media(owner)
+                }
+            }
+            if (fromAccount && session != accountSession) return@task
+            if (append && player.mediaItemCount > 0) {
                 player.addMediaItems(items)
                 notice("Added to queue")
             } else {
                 closeVideo()
-                player.setMediaItems(items, preceding.count { it.youtubeId == null }, 0)
+                player.setMediaItems(items, index, 0)
                 player.shuffleModeEnabled = shuffle
                 player.prepare()
                 player.play()
+                if (list[index].youtubeId != null) showVideo++
             }
         }
     }
 
     fun toggle() {
         controller?.let {
-            if (it.playWhenReady && it.playbackState != Player.STATE_ENDED) it.pause()
+            if (it.playWhenReady && it.playerError == null && it.playbackState != Player.STATE_ENDED) it.pause()
             else {
                 if (it.playbackState == Player.STATE_ENDED) it.seekToDefaultPosition(0)
                 it.prepare()
@@ -540,7 +550,9 @@ class MusicModel(application: Application) : AndroidViewModel(application), Play
     }
 
     override fun onPlayerError(error: PlaybackException) {
-        notice("Playback failed. Check your connection or reselect the local audio file.")
+        if (controller?.currentMediaItem?.mediaId?.startsWith("yt-") == true)
+            notice("YouTube audio is unavailable. Retry Play or choose Watch video.")
+        else notice("Playback failed. Check your connection or reselect the local audio file.")
     }
 
     override fun onCleared() {

@@ -16,8 +16,14 @@ import kotlinx.coroutines.*
 import kotlinx.serialization.Serializable
 import org.recloud.music.ReCloud
 import org.recloud.music.data.*
+import org.recloud.music.auth.EncryptedPreference
+import org.recloud.music.network.YouTubeAudio
 
-fun Song.media(): MediaItem =
+private const val ACCOUNT_PLAYLIST = "accountPlaylist"
+private val MediaItem.accountOwner get() = mediaMetadata.extras?.getString(ACCOUNT_PLAYLIST)
+internal val MediaItem.fromAccountPlaylist get() = accountOwner != null
+
+fun Song.media(accountOwner: String? = null): MediaItem =
     MediaItem.Builder()
         .setMediaId(id)
         .setUri("recloud://track/$id")
@@ -26,8 +32,9 @@ fun Song.media(): MediaItem =
                 .setTitle(title)
                 .setArtist(artist)
                 .setAlbumTitle(album)
+                .setExtras(accountOwner?.let { android.os.Bundle().apply { putString(ACCOUNT_PLAYLIST, it) } })
                 .setArtworkUri(
-                    art.takeIf {
+                    youtubeId?.let { Uri.parse("https://i.ytimg.com/vi/$it/hqdefault.jpg") } ?: art.takeIf {
                             it.startsWith("https://archive.org/") ||
                                 (id.startsWith("local-") && it.startsWith("file:///"))
                         }
@@ -44,6 +51,7 @@ data class QueueState(
     val position: Long,
     val shuffle: Boolean,
     val repeat: Int,
+    val accountOwner: String? = null,
 ) {
     fun validIndex() = index.coerceIn(0, (ids.size - 1).coerceAtLeast(0))
 }
@@ -72,12 +80,17 @@ class MusicService : MediaSessionService(), Player.Listener {
 
     override fun onCreate() {
         super.onCreate()
+        val youtube = YouTubeAudio(app.client)
         val sources =
             ResolvingDataSource.Factory(DefaultDataSource.Factory(this)) { spec ->
                 require(spec.uri.scheme == "recloud")
                 val id = requireNotNull(spec.uri.lastPathSegment)
-                val uri = runBlocking { app.collection.uri(id) }
-                spec.withUri(Uri.parse(uri))
+                if (id.startsWith("yt-")) {
+                    val uri = runBlocking { youtube.resolve(id.removePrefix("yt-")) }
+                    spec.withUri(Uri.parse(uri)).withAdditionalHeaders(mapOf("User-Agent" to YouTubeAudio.USER_AGENT))
+                } else {
+                    spec.withUri(Uri.parse(runBlocking { app.collection.uri(id) }))
+                }
             }
         player =
             ExoPlayer.Builder(this)
@@ -85,6 +98,8 @@ class MusicService : MediaSessionService(), Player.Listener {
                 .setMediaSourceFactory(DefaultMediaSourceFactory(sources))
                 .build()
                 .apply {
+                    trackSelectionParameters = trackSelectionParameters.buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
                     setAudioAttributes(
                         AudioAttributes.Builder()
                             .setUsage(C.USAGE_MEDIA)
@@ -102,7 +117,9 @@ class MusicService : MediaSessionService(), Player.Listener {
         player.addListener(this)
         if (saved != null)
             scope.launch {
-                val list = saved.ids.mapNotNull { app.collection.dao.song(it)?.media() }
+                val list = saved.ids.mapNotNull { app.collection.dao.song(it)?.media(saved.accountOwner) }
+                if (saved.accountOwner != null &&
+                    saved.accountOwner != digest(EncryptedPreference.googleAccount(app).read())) return@launch
                 if (player.mediaItemCount == 0 && list.isNotEmpty()) {
                     player.setMediaItems(
                         list,
@@ -133,6 +150,7 @@ class MusicService : MediaSessionService(), Player.Listener {
     }
 
     private fun save() {
+        val prefs = getSharedPreferences("transport", 0)
         val state =
             QueueState(
                 List(player.mediaItemCount) { player.getMediaItemAt(it).mediaId },
@@ -140,8 +158,9 @@ class MusicService : MediaSessionService(), Player.Listener {
                 player.currentPosition,
                 player.shuffleModeEnabled,
                 player.repeatMode,
+                (0 until player.mediaItemCount).firstNotNullOfOrNull { player.getMediaItemAt(it).accountOwner },
             )
-        getSharedPreferences("transport", 0)
+        prefs
             .edit()
             .putString("queue", codec.encodeToString(state))
             .apply()
