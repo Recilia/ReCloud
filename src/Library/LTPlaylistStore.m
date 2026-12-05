@@ -908,7 +908,7 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
         [self finishDownloads];
         return;
     }
-    LTDownloadItem *item = self.downloadQueue.firstObject;
+    LTDownloadItem *item = self.downloadQueue.count ? [self.downloadQueue objectAtIndex:0] : nil;
     if (!item) {
         [self finishDownloads];
         return;

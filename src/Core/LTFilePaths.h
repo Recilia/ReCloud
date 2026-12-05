@@ -32,7 +32,11 @@ static inline NSString *LTDataDirectory(void) {
             if (LTDirectoryIsWritable(legacy)) {
                 dir = legacy;
             } else {
-                NSString *docs = [NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES) firstObject];
+                // -firstObject is iOS 7+. Use objectAtIndex: so the fallback
+                // path also works on iOS 6 when the legacy directory is not
+                // writable (the usual case for a sandboxed install).
+                NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
+                NSString *docs = paths.count ? [paths objectAtIndex:0] : nil;
                 dir = [docs stringByAppendingPathComponent:@"LegacyMusic"];
                 [fm createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:NULL];
             }

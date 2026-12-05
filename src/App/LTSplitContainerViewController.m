@@ -273,11 +273,19 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
     UIColor *selectedColor = [self accentColor];
 
     UIImage *normalIcon = [self sidebarIconImage:glyph tint:normalColor];
-    UIImage *templateIcon = [[self sidebarIconImage:glyph tint:selectedColor] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    UIImage *selectedIcon = [self sidebarIconImage:glyph tint:selectedColor];
+    // -imageWithRenderingMode: and UIView -tintColor are iOS 7+. The sidebar
+    // icon is already drawn with the selected colour, so iOS 6 can use it
+    // directly instead of tinting a template image at runtime.
+    if ([selectedIcon respondsToSelector:@selector(imageWithRenderingMode:)]) {
+        selectedIcon = [selectedIcon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    }
     [button setImage:normalIcon forState:UIControlStateNormal];
-    [button setImage:templateIcon forState:UIControlStateSelected];
-    button.imageView.tintColor = selectedColor;
-    button.tintColor = selectedColor;
+    [button setImage:selectedIcon forState:UIControlStateSelected];
+    if ([button respondsToSelector:@selector(setTintColor:)]) {
+        button.imageView.tintColor = selectedColor;
+        button.tintColor = selectedColor;
+    }
 
     [button setTitle:title forState:UIControlStateNormal];
     [button setTitleColor:normalColor forState:UIControlStateNormal];

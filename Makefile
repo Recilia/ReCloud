@@ -1,12 +1,12 @@
 # No explicit SDK/deployment in TARGET so the per-arch values below apply.
-# arm64 stays on the iOS 11.2 SDK: newer SDKs auto-link AVFAudio (iOS 14+) and
-# other new symbols, which makes the app fail to launch on iOS 11-13.
+# arm64 stays on a pre-iOS 12 SDK (11.4): newer SDKs auto-link AVFAudio (iOS
+# 14+) and other new symbols, which makes the app fail to launch on iOS 11-13.
 # The notched/letterbox fix (bumping the Mach-O SDK field to 18.0 + adding a
 # launch storyboard) is applied to the .ipa by make_modern_ipa.py instead.
 # armv7 stays on the iOS 9.3 SDK for iOS 6-10.
 TARGET = iphone:clang
 ARCHS = armv7 arm64
-SDKVERSION_arm64 = 11.2
+SDKVERSION_arm64 = 11.4
 SDKVERSION_armv7 = 9.3
 TARGET_OS_DEPLOYMENT_VERSION_arm64 = 11.0
 TARGET_OS_DEPLOYMENT_VERSION_armv7 = 6.0

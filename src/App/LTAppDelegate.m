@@ -69,13 +69,17 @@ static void LTUncaughtExceptionHandler(NSException *e) {
     BOOL dark = [LTTheme isDark];
 
     UINavigationBar *navAppearance = [UINavigationBar appearance];
+    // -barTintColor is iOS 7+. On iOS 6 the barStyle/tintColor pair below is
+    // all UIKit offers; sending setBarTintColor: there is an unrecognized
+    // selector and takes the app down during launch.
+    BOOL hasBarTint = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
     if (dark) {
         navAppearance.barStyle = UIBarStyleBlack;
-        navAppearance.barTintColor = [LTTheme background];
+        if (hasBarTint) navAppearance.barTintColor = [LTTheme background];
         navAppearance.tintColor = [LTTheme text];
     } else {
         navAppearance.barStyle = UIBarStyleDefault;
-        navAppearance.barTintColor = [UIColor whiteColor];
+        if (hasBarTint) navAppearance.barTintColor = [UIColor whiteColor];
         navAppearance.tintColor = [LTTheme accent];
     }
 
@@ -84,7 +88,9 @@ static void LTUncaughtExceptionHandler(NSException *e) {
     toolbarAppearance.tintColor = dark ? [LTTheme text] : [LTTheme accent];
 
     UITabBar *tabBarAppearance = [UITabBar appearance];
-    tabBarAppearance.barTintColor = dark ? [LTTheme background] : [UIColor whiteColor];
+    if ([UITabBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
+        tabBarAppearance.barTintColor = dark ? [LTTheme background] : [UIColor whiteColor];
+    }
     tabBarAppearance.tintColor = [LTTheme accent];
     if ([tabBarAppearance respondsToSelector:@selector(setTranslucent:)]) {
         tabBarAppearance.translucent = NO;

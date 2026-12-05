@@ -9,6 +9,14 @@ NSString *const LTPlayerStateDidChangeNotification = @"LTPlayerStateDidChangeNot
 NSString *const LTPlayerDidFinishQueueNotification = @"LTPlayerDidFinishQueueNotification";
 NSString *const LTPlayerQueueDidChangeNotification = @"LTPlayerQueueDidChangeNotification";
 
+// MPNowPlayingInfoPropertyPlaybackQueueIndex/Count are iOS 7 additions. They
+// are plain string constants, but referencing the framework symbols makes dyld
+// bind them eagerly at launch even on iOS 6, where they do not exist, so the
+// app dies before main with no crash log. The documented string values are
+// stable, so use them directly and keep the armv7 build launchable on iOS 6.
+static NSString *const kLTNowPlayingQueueIndexKey = @"MPNowPlayingInfoPropertyPlaybackQueueIndex";
+static NSString *const kLTNowPlayingQueueCountKey = @"MPNowPlayingInfoPropertyPlaybackQueueCount";
+
 @interface LTPlayerController () <NSURLConnectionDataDelegate, AVAudioPlayerDelegate>
 @property (nonatomic, strong) AVAudioPlayer *audioPlayer;
 @property (nonatomic, strong) AVPlayer *moviePlayer;
@@ -510,8 +518,8 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     }
     [info setObject:@([self playerCurrentTime]) forKey:MPNowPlayingInfoPropertyElapsedPlaybackTime];
     [info setObject:@([self playerIsPlaying] ? 1.0 : 0.0) forKey:MPNowPlayingInfoPropertyPlaybackRate];
-    [info setObject:@(self.currentIndex) forKey:MPNowPlayingInfoPropertyPlaybackQueueIndex];
-    [info setObject:@((NSInteger)self.queue.count) forKey:MPNowPlayingInfoPropertyPlaybackQueueCount];
+    [info setObject:@(self.currentIndex) forKey:kLTNowPlayingQueueIndexKey];
+    [info setObject:@((NSInteger)self.queue.count) forKey:kLTNowPlayingQueueCountKey];
     if (self.nowPlayingArtwork) {
         [info setObject:self.nowPlayingArtwork forKey:MPMediaItemPropertyArtwork];
     }
