@@ -331,6 +331,12 @@ interruptions/backgrounding with resume, tracks listened time for stats (`statsT
 `commitStatsDelta` with a periodic timer), posts `LTPlayerTrackDidChange`/`StateDidChange`/
 `QueueDidChange`/`DidFinishQueue` notifications, and stores volume in NSUserDefaults.
 
+Lock-screen artwork is built by `LTArtworkForImage`. `MPMediaItemArtwork` gained `-initWithImage:`
+only in iOS 10, so on iOS 6-9 it returns an `LTArtworkItem` instead — a subclass that overrides
+`-imageWithSize:`, the pre-iOS 10 route. Sending the modern initialiser on those systems is an
+unrecognized selector raised inside the artwork download completion, which used to take the app
+down as soon as a playing track's cover arrived.
+
 **Starting playback is verified, not assumed.** Every track — tapped on Home, in search, on an
 artist/album page, in a playlist, from the queue, or advanced to automatically — reaches audio
 through `playMovie`, which hands the start to `attemptPlaybackStart`: it re-activates the audio

@@ -17,6 +17,39 @@ NSString *const LTPlayerQueueDidChangeNotification = @"LTPlayerQueueDidChangeNot
 static NSString *const kLTNowPlayingQueueIndexKey = @"MPNowPlayingInfoPropertyPlaybackQueueIndex";
 static NSString *const kLTNowPlayingQueueCountKey = @"MPNowPlayingInfoPropertyPlaybackQueueCount";
 
+// MPMediaItemArtwork gained -initWithImage: in iOS 10. The class itself goes
+// back to iOS 5, so dyld is happy, but on iOS 6-9 the only way in is the old
+// subclass-and-override--imageWithSize: route. Sending -initWithImage: there is
+// an unrecognized selector, raised inside the artwork download completion, so
+// it killed the app the moment a playing track's cover arrived. Declared here
+// rather than imported so the iOS 9.3 armv7 SDK still compiles; it is only sent
+// when the class says it understands it.
+@interface MPMediaItemArtwork (LTImageInit)
+- (instancetype)initWithImage:(UIImage *)image;
+@end
+
+@interface LTArtworkItem : MPMediaItemArtwork
+@property (nonatomic, strong) UIImage *artworkImage;
+@end
+
+@implementation LTArtworkItem
+- (UIImage *)imageWithSize:(CGSize)size { return self.artworkImage; }
+@end
+
+static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
+    if (!image) return nil;
+    if ([MPMediaItemArtwork instancesRespondToSelector:@selector(initWithImage:)]) {
+        return [[MPMediaItemArtwork alloc] initWithImage:image];
+    }
+    // Modern SDKs mark MPMediaItemArtwork's -init NS_UNAVAILABLE (it is not
+    // meant to be instantiated directly), but the legacy path is exactly a bare
+    // instance that overrides -imageWithSize:, and -alloc alone leaves every
+    // ivar zeroed on iOS 6-9, so nothing is skipped.
+    LTArtworkItem *artwork = [LTArtworkItem alloc];
+    artwork.artworkImage = image;
+    return artwork;
+}
+
 @interface LTPlayerController () <NSURLConnectionDataDelegate, AVAudioPlayerDelegate>
 @property (nonatomic, strong) AVAudioPlayer *audioPlayer;
 @property (nonatomic, strong) AVPlayer *moviePlayer;
@@ -705,7 +738,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     [[LTYouTubeClient sharedClient] loadImageWithURL:artURL completion:^(UIImage *image) {
         LTPlayerController *strongSelf = weakSelf;
         if (!strongSelf || !image) return;
-        strongSelf.nowPlayingArtwork = [[MPMediaItemArtwork alloc] initWithImage:image];
+        strongSelf.nowPlayingArtwork = LTArtworkForImage(image);
         [strongSelf updateNowPlayingInfo];
     }];
 }
