@@ -507,20 +507,26 @@ static id LTWKHTTPCookieStore(void) {
     if (self.finished || !cookies.count) return;
     NSMutableArray *pairs = [NSMutableArray array];
     BOOL hasSapisid = NO;
+    // NSHTTPCookie is in Foundation on iOS 6 and in CFNetwork from the iOS 7 SDK
+    // on. A direct class reference compiles to a strong dyld import bound to
+    // CFNetwork, which iOS 6 cannot resolve before main(), so ask by name.
+    Class cookieClass = NSClassFromString(@"NSHTTPCookie");
     for (NSHTTPCookie *cookie in cookies) {
-        if (![cookie isKindOfClass:[NSHTTPCookie class]]) continue;
+        if (cookieClass && ![cookie isKindOfClass:cookieClass]) continue;
         NSString *domain = [cookie.domain lowercaseString];
         if ([domain rangeOfString:@"google"].location == NSNotFound &&
             [domain rangeOfString:@"youtube"].location == NSNotFound) {
             continue;
         }
-        if (!cookie.name.length || !cookie.value.length) continue;
-        if ([cookie.name isEqualToString:@"SAPISID"] ||
-            [cookie.name isEqualToString:@"__Secure-1PAPISID"] ||
-            [cookie.name isEqualToString:@"__Secure-3PAPISID"]) {
+        NSString *name = cookie.name;
+        NSString *value = cookie.value;
+        if (!name.length || !value.length) continue;
+        if ([name isEqualToString:@"SAPISID"] ||
+            [name isEqualToString:@"__Secure-1PAPISID"] ||
+            [name isEqualToString:@"__Secure-3PAPISID"]) {
             hasSapisid = YES;
         }
-        [pairs addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
+        [pairs addObject:[NSString stringWithFormat:@"%@=%@", name, value]];
     }
     if (!hasSapisid) return;
     // Checked, not stored: an expired session captured from the page must not
