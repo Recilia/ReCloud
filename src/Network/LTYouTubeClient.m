@@ -2044,9 +2044,14 @@ static UIImage *LTTrimmedArtworkImage(UIImage *image, BOOL allowCenterCrop) {
         });
     };
 
-    // Use NSURLSession on iOS 7+ (NSURLConnection is deprecated and silently fails on iOS 10+)
-    if (NSClassFromString(@"NSURLSession")) {
-        NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    // Use NSURLSession on iOS 7+ (NSURLConnection is deprecated and silently fails on iOS 10+).
+    // The class is resolved by name so it stays an optional (weak) dependency:
+    // a direct [NSURLSession ...] reference is a strong dyld import that aborts
+    // the launch on iOS 6 before this branch can run.
+    Class sessionClass = NSClassFromString(@"NSURLSession");
+    if (sessionClass) {
+        id session = [sessionClass sharedSession];
+        NSURLSessionDataTask *task = [session dataTaskWithRequest:request
             completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
                 handleResponse(data, error);
             }];

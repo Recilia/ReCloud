@@ -135,8 +135,10 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 - (void)loadPlaylists {
     NSArray *plist = [NSArray arrayWithContentsOfFile:[self playlistsFilePath]];
     if (![plist isKindOfClass:[NSArray class]]) return;
-    for (NSDictionary *dict in plist) {
-        LTLocalPlaylist *playlist = [LTLocalPlaylist playlistWithDictionary:dict];
+    for (id item in plist) {
+        // A hand-edited or half-written plist must not crash the launch.
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        LTLocalPlaylist *playlist = [LTLocalPlaylist playlistWithDictionary:(NSDictionary *)item];
         if (playlist.identifier.length) [_playlists addObject:playlist];
     }
     LTLog(@"STORE loaded %d playlists", (int)self.playlists.count);
@@ -164,7 +166,12 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 - (void)loadArtistAvatars {
     NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:[self artistAvatarsFilePath]];
     if ([plist isKindOfClass:[NSDictionary class]]) {
-        [_artistAvatarURLs addEntriesFromDictionary:plist];
+        for (id key in plist) {
+            id value = [plist objectForKey:key];
+            if ([key isKindOfClass:[NSString class]] && [value isKindOfClass:[NSString class]]) {
+                [_artistAvatarURLs setObject:value forKey:key];
+            }
+        }
     }
     LTLog(@"STORE loaded %d artist avatars", (int)_artistAvatarURLs.count);
 }
@@ -198,8 +205,9 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 - (void)loadLibrary {
     NSArray *plist = [NSArray arrayWithContentsOfFile:[self libraryFilePath]];
     if (![plist isKindOfClass:[NSArray class]]) return;
-    for (NSDictionary *dict in plist) {
-        LTTrack *track = [LTTrack trackWithDictionary:dict];
+    for (id item in plist) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        LTTrack *track = [LTTrack trackWithDictionary:(NSDictionary *)item];
         if (track.videoId.length) [_libraryTracks addObject:track];
     }
     LTLog(@"STORE loaded %d library tracks", (int)self.libraryTracks.count);
@@ -403,8 +411,9 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
     NSArray *plist = [NSArray arrayWithContentsOfFile:[self recentsFilePath]];
     NSMutableArray *tracks = [NSMutableArray array];
     if ([plist isKindOfClass:[NSArray class]]) {
-        for (NSDictionary *dict in plist) {
-            LTTrack *track = [LTTrack trackWithDictionary:dict];
+        for (id item in plist) {
+            if (![item isKindOfClass:[NSDictionary class]]) continue;
+            LTTrack *track = [LTTrack trackWithDictionary:(NSDictionary *)item];
             if (track.videoId.length) [tracks addObject:track];
         }
     }
@@ -703,13 +712,14 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 - (void)loadDownloadQueue {
     NSArray *plist = [NSArray arrayWithContentsOfFile:[self downloadQueueFilePath]];
     if (![plist isKindOfClass:[NSArray class]]) return;
-    for (NSDictionary *dict in plist) {
-        LTTrack *track = [LTTrack trackWithDictionary:dict];
+    for (id item in plist) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        LTTrack *track = [LTTrack trackWithDictionary:(NSDictionary *)item];
         if (!track.videoId.length) continue;
         if ([self existingLocalFilePathForVideoId:track.videoId]) continue; // already on disk
-        LTDownloadItem *item = [[LTDownloadItem alloc] init];
-        item.track = track;
-        [self.downloadQueue addObject:item];
+        LTDownloadItem *queueItem = [[LTDownloadItem alloc] init];
+        queueItem.track = track;
+        [self.downloadQueue addObject:queueItem];
     }
     LTLog(@"STORE loaded %d pending downloads", (int)self.downloadQueue.count);
 }

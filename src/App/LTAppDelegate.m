@@ -15,6 +15,8 @@
 #import "LTTheme.h"
 #import "LTTransitionSettings.h"
 #import "LTLog.h"
+#import "LTCrashReporter.h"
+#import "LTCrashReportViewController.h"
 #import <AVFoundation/AVFoundation.h>
 #import <MediaPlayer/MediaPlayer.h>
 
@@ -24,40 +26,107 @@
 
 @implementation LTAppDelegate
 
-static void LTUncaughtExceptionHandler(NSException *e) {
-    NSString *path = [LTTempDirectory() stringByAppendingPathComponent:@"lt_crash.txt"];
-    NSString *text = [NSString stringWithFormat:@"REASON: %@\nNAME: %@\nCALLSTACK:\n%@\n",
-                      e.reason, e.name, [e callStackSymbols]];
-    [text writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    LTLog(@"UNCAUGHT EXCEPTION %@ %@\n%@", e.name, e.reason, e.callStackSymbols);
+- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
+    LTCrashReporterBreadcrumb(@"didFinishLaunching begin");
+
+    // If the previous launch died, show the report instead of the normal UI.
+    // That makes the fault readable on the device itself, with no log pulling.
+    NSString *report = LTCrashReporterPendingReport();
+    if (report.length) {
+        LTCrashReporterBreadcrumb(@"showing pending crash report");
+        [self presentCrashReport:report];
+        return YES;
+    }
+
+    [self startNormalUI];
+    return YES;
 }
 
-- (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)launchOptions {
-    NSSetUncaughtExceptionHandler(&LTUncaughtExceptionHandler);
-    AVAudioSession *session = [AVAudioSession sharedInstance];
-    [session setCategory:AVAudioSessionCategoryPlayback error:NULL];
-    [session setActive:YES error:NULL];
-    LTLog(@"APP didFinishLaunching");
-    [[UIApplication sharedApplication] beginReceivingRemoteControlEvents];
-    [self setupRemoteCommandCenter];
-    [self becomeFirstResponder];
+// The normal launch path. Split out so the crash-report screen can hand over to
+// it after the user taps Continue. Every step leaves a breadcrumb, and the whole
+// body is wrapped so an Objective-C exception is reported instead of killing
+// the app before anything is on screen.
+- (void)startNormalUI {
+    @try {
+        LTCrashReporterBreadcrumb(@"startNormalUI begin");
 
-    self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+        AVAudioSession *session = [AVAudioSession sharedInstance];
+        [session setCategory:AVAudioSessionCategoryPlayback error:NULL];
+        [session setActive:YES error:NULL];
+        LTCrashReporterBreadcrumb(@"audio session ready");
 
-    [LTAppDelegate applyThemeAppearance];
-    [[NSNotificationCenter defaultCenter] addObserver:self
-                                             selector:@selector(themeModeDidChange:)
-                                                 name:LTThemeModeDidChangeNotification
-                                               object:nil];
+        LTLog(@"APP didFinishLaunching");
+        [[UIApplication sharedApplication] beginReceivingRemoteControlEvents];
+        [self setupRemoteCommandCenter];
+        LTCrashReporterBreadcrumb(@"remote commands ready");
+        [self becomeFirstResponder];
 
-    if ([LTiPodViewController isEnabled]) {
-        self.window.rootViewController = [[LTiPodViewController alloc] init];
-    } else {
-        self.window.rootViewController = [LTAppDelegate standardRootViewController];
+        self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+        LTCrashReporterBreadcrumb(@"window created");
+
+        [LTAppDelegate applyThemeAppearance];
+        LTCrashReporterBreadcrumb(@"theme appearance applied");
+        [[NSNotificationCenter defaultCenter] addObserver:self
+                                                 selector:@selector(themeModeDidChange:)
+                                                     name:LTThemeModeDidChangeNotification
+                                                   object:nil];
+
+        UIViewController *root = nil;
+        if ([LTiPodViewController isEnabled]) {
+            root = [[LTiPodViewController alloc] init];
+        } else {
+            root = [LTAppDelegate standardRootViewController];
+        }
+        LTCrashReporterBreadcrumb(@"root built: %@", NSStringFromClass([root class]));
+        self.window.rootViewController = root;
+        [self.window makeKeyAndVisible];
+        LTCrashReporterBreadcrumb(@"window visible");
+
+        [LTAppDelegate applyDisplayModeAnimated:NO];
+        LTCrashReporterBreadcrumb(@"display mode applied");
+        LTCrashReporterMarkLaunchComplete();
+    } @catch (NSException *exception) {
+        LTCrashReporterRecordException(exception);
+        LTCrashReporterBreadcrumb(@"startNormalUI exception: %@ %@", exception.name, exception.reason);
+        [self presentFatalError:exception];
     }
+}
+
+- (void)presentCrashReport:(NSString *)report {
+    self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+    LTCrashReportViewController *controller = [[LTCrashReportViewController alloc] initWithReport:report];
+    __weak LTAppDelegate *weakSelf = self;
+    controller.onContinue = ^{
+        LTCrashReporterClear();
+        [weakSelf startNormalUI];
+    };
+    self.window.rootViewController = controller;
     [self.window makeKeyAndVisible];
-    [LTAppDelegate applyDisplayModeAnimated:NO];
-    return YES;
+}
+
+// Last-resort screen for an exception thrown while building the normal UI. The
+// report is already in Documents, but showing it keeps the device usable.
+- (void)presentFatalError:(NSException *)exception {
+    if (!self.window) {
+        self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+    }
+    UIViewController *controller = [[UIViewController alloc] init];
+    controller.view.backgroundColor = [UIColor whiteColor];
+
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectInset(controller.view.bounds, 20, 80)];
+    label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    label.numberOfLines = 0;
+    label.font = [UIFont systemFontOfSize:14];
+    label.textColor = [UIColor blackColor];
+    label.backgroundColor = [UIColor clearColor];
+    label.text = [NSString stringWithFormat:
+                  @"Re:Cloud could not finish starting.\n\n%@\n%@\n\n"
+                  @"A report was saved to Documents/lt_crash.txt.",
+                  exception.name ?: @"(unknown)", exception.reason ?: @""];
+    [controller.view addSubview:label];
+
+    self.window.rootViewController = controller;
+    [self.window makeKeyAndVisible];
 }
 
 // The standard tab-bar root, wrapped in the iPad split container when running
@@ -66,45 +135,55 @@ static void LTUncaughtExceptionHandler(NSException *e) {
 // active theme. Called before the root hierarchy is built and re-applied on
 // every theme change, since UIAppearance only affects newly created views.
 + (void)applyThemeAppearance {
-    BOOL dark = [LTTheme isDark];
+    @try {
+        BOOL dark = [LTTheme isDark];
 
-    UINavigationBar *navAppearance = [UINavigationBar appearance];
-    // -barTintColor is iOS 7+. On iOS 6 the barStyle/tintColor pair below is
-    // all UIKit offers; sending setBarTintColor: there is an unrecognized
-    // selector and takes the app down during launch.
-    BOOL hasBarTint = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
-    if (dark) {
-        navAppearance.barStyle = UIBarStyleBlack;
-        if (hasBarTint) navAppearance.barTintColor = [LTTheme background];
-        navAppearance.tintColor = [LTTheme text];
-    } else {
-        navAppearance.barStyle = UIBarStyleDefault;
-        if (hasBarTint) navAppearance.barTintColor = [UIColor whiteColor];
-        navAppearance.tintColor = [LTTheme accent];
-    }
+        UINavigationBar *navAppearance = [UINavigationBar appearance];
+        // -barTintColor is iOS 7+. On iOS 6 the barStyle/tintColor pair below is
+        // all UIKit offers; sending setBarTintColor: there is an unrecognized
+        // selector and takes the app down during launch.
+        BOOL hasBarTint = [UINavigationBar instancesRespondToSelector:@selector(setBarTintColor:)];
+        if (dark) {
+            navAppearance.barStyle = UIBarStyleBlack;
+            if (hasBarTint) navAppearance.barTintColor = [LTTheme background];
+            navAppearance.tintColor = [LTTheme text];
+        } else {
+            navAppearance.barStyle = UIBarStyleDefault;
+            if (hasBarTint) navAppearance.barTintColor = [UIColor whiteColor];
+            navAppearance.tintColor = [LTTheme accent];
+        }
 
-    UIToolbar *toolbarAppearance = [UIToolbar appearance];
-    toolbarAppearance.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
-    toolbarAppearance.tintColor = dark ? [LTTheme text] : [LTTheme accent];
+        UIToolbar *toolbarAppearance = [UIToolbar appearance];
+        toolbarAppearance.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
+        toolbarAppearance.tintColor = dark ? [LTTheme text] : [LTTheme accent];
 
-    UITabBar *tabBarAppearance = [UITabBar appearance];
-    if ([UITabBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
-        tabBarAppearance.barTintColor = dark ? [LTTheme background] : [UIColor whiteColor];
-    }
-    tabBarAppearance.tintColor = [LTTheme accent];
-    if ([tabBarAppearance respondsToSelector:@selector(setTranslucent:)]) {
-        tabBarAppearance.translucent = NO;
-    }
+        UITabBar *tabBarAppearance = [UITabBar appearance];
+        if ([UITabBar instancesRespondToSelector:@selector(setBarTintColor:)]) {
+            tabBarAppearance.barTintColor = dark ? [LTTheme background] : [UIColor whiteColor];
+        }
+        tabBarAppearance.tintColor = [LTTheme accent];
+        // -translucent is iOS 7+ on UITabBar. Ask the class directly: the
+        // appearance proxy's -respondsToSelector: is not guaranteed to consult
+        // the customisable class on iOS 6, and sending the setter would abort.
+        if ([UITabBar instancesRespondToSelector:@selector(setTranslucent:)]) {
+            tabBarAppearance.translucent = NO;
+        }
 
-    // UIStatusBarStyleBlackOpaque is the iOS 6 "light text" value; iOS 7+
-    // needs UIStatusBarStyleLightContent or the clock stays black on the
-    // near-black navigation bar.
-    BOOL modernStatusBar = [UIDevice currentDevice].systemVersion.intValue >= 7;
-    UIStatusBarStyle statusStyle = UIStatusBarStyleDefault;
-    if (dark) {
-        statusStyle = modernStatusBar ? UIStatusBarStyleLightContent : UIStatusBarStyleBlackOpaque;
+        // UIStatusBarStyleBlackOpaque is the iOS 6 "light text" value; iOS 7+
+        // needs UIStatusBarStyleLightContent or the clock stays black on the
+        // near-black navigation bar.
+        BOOL modernStatusBar = [UIDevice currentDevice].systemVersion.intValue >= 7;
+        UIStatusBarStyle statusStyle = UIStatusBarStyleDefault;
+        if (dark) {
+            statusStyle = modernStatusBar ? UIStatusBarStyleLightContent : UIStatusBarStyleBlackOpaque;
+        }
+        [[UIApplication sharedApplication] setStatusBarStyle:statusStyle animated:NO];
+    } @catch (NSException *exception) {
+        // A theme that cannot be applied must not take the app down; UIKit's
+        // default look is a safe fallback.
+        LTCrashReporterBreadcrumb(@"applyThemeAppearance exception: %@ %@",
+                                  exception.name, exception.reason);
     }
-    [[UIApplication sharedApplication] setStatusBarStyle:statusStyle animated:NO];
 }
 
 // Rebuild the whole root hierarchy so every view re-runs viewDidLoad with the
@@ -267,8 +346,14 @@ static void LTUncaughtExceptionHandler(NSException *e) {
 }
 
 - (void)setupRemoteCommandCenter {
-    if (![MPRemoteCommandCenter class]) return;
-    MPRemoteCommandCenter *center = [MPRemoteCommandCenter sharedCommandCenter];
+    // MPRemoteCommandCenter only exists from iOS 7.1. Writing the class name
+    // directly would make dyld bind _OBJC_CLASS_$_MPRemoteCommandCenter as a
+    // *strong* import, and on iOS 6 dyld then aborts the whole process with
+    // "Symbol not found" before -main even runs. Looking it up by name keeps
+    // the dependency optional, so iOS 6 simply skips the remote commands.
+    Class centerClass = NSClassFromString(@"MPRemoteCommandCenter");
+    if (!centerClass) return;
+    MPRemoteCommandCenter *center = [centerClass sharedCommandCenter];
     self.remoteCommandsEnabled = YES;
 
     [center.playCommand addTarget:self action:@selector(remotePlayCommand:)];

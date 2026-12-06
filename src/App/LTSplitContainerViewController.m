@@ -257,7 +257,10 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
 
 - (UIFont *)niceSidebarFont {
     if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-        return [UIFont systemFontOfSize:15.0f weight:UIFontWeightSemibold];
+        // UIFontWeightSemibold is an iOS 8.2 global; referencing it directly
+        // would be a strong dyld import and abort the launch on iOS 6. Its value
+        // is a fixed 0.3, so the number is inlined here instead.
+        return [UIFont systemFontOfSize:15.0f weight:(CGFloat)0.3];
     }
     return [UIFont boldSystemFontOfSize:15.0f];
 }
