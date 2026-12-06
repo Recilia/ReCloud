@@ -1,5 +1,6 @@
 #import "LTUpdater.h"
 #import "LTLog.h"
+#import "LTHTTPCompat.h"
 #import <UIKit/UIKit.h>
 
 static NSString *const LTUpdaterLatestReleaseURL =
@@ -117,10 +118,7 @@ static NSInteger LTCompareVersions(NSString *a, NSString *b) {
             finish(nil, nil, connectionError);
             return;
         }
-        NSInteger status = 0;
-        if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
-            status = [(NSHTTPURLResponse *)response statusCode];
-        }
+        NSInteger status = LTHTTPStatusCode(response);
         if (status != 200) {
             LTLog(@"UPDATER check http %d", (int)status);
             NSError *error = [NSError errorWithDomain:@"LTUpdater"

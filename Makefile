@@ -13,18 +13,18 @@ TARGET_OS_DEPLOYMENT_VERSION_armv7 = 6.0
 
 include $(THEOS)/makefiles/common.mk
 
-APPLICATION_NAME = ReinMusic
+APPLICATION_NAME = ReCloud
 
 # Sources live under src/<area>/. Find them automatically so adding a file
 # only means dropping it in the right folder.
 SRC_DIRS := $(shell find src -type d)
-ReinMusic_FILES = $(shell find src -name '*.m' | sort)
+ReCloud_FILES = $(shell find src -name '*.m' | sort)
 
-ReinMusic_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore MediaPlayer
+ReCloud_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore MediaPlayer
 # Every source folder is on the include path, so a file can import a header
 # from another area by name (e.g. #import "LTAuth.h") regardless of location.
-ReinMusic_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-objc-interface-ivars \
+ReCloud_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-objc-interface-ivars \
 	$(addprefix -I,$(SRC_DIRS))
-ReinMusic_LDFLAGS = -Wl,-U,_memcpy -Wl,-U,_memset -Wl,-U,__Unwind_Resume
+ReCloud_LDFLAGS = -Wl,-U,_memcpy -Wl,-U,_memset -Wl,-U,__Unwind_Resume
 
 include $(THEOS_MAKE_PATH)/application.mk

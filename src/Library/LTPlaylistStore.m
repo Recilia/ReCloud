@@ -1,6 +1,7 @@
 #import "LTPlaylistStore.h"
 #import "LTYouTubeClient.h"
 #import "LTLog.h"
+#import "LTHTTPCompat.h"
 #import <UIKit/UIKit.h>
 
 #define kLTListenedSongIDsKey @"LTListenedSongIDs2"
@@ -1134,7 +1135,7 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     [self.downloadData setLength:0];
-    NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+    NSHTTPURLResponse *http = LTHTTPResponse(response);
     LTLog(@"STORE DL_RESPONSE status=%d expected=%lld", (int)[http statusCode], [response expectedContentLength]);
     self.downloadHTTPStatus = [http statusCode];
 }

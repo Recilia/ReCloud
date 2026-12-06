@@ -2,6 +2,7 @@
 #import "LTYouTubeClient.h"
 #import "LTPlaylistStore.h"
 #import "LTLog.h"
+#import "LTHTTPCompat.h"
 #import <MediaPlayer/MediaPlayer.h>
 
 NSString *const LTPlayerTrackDidChangeNotification = @"LTPlayerTrackDidChangeNotification";
@@ -1026,7 +1027,7 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     if (connection != self.streamConnection) return;
-    NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+    NSHTTPURLResponse *http = LTHTTPResponse(response);
     LTLog(@"DL_RESPONSE status=%d expected=%lld", (int)[http statusCode], [response expectedContentLength]);
     self.streamHTTPStatus = [http statusCode];
     [self.streamData setLength:0];

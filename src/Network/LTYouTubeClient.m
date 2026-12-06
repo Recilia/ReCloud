@@ -2,6 +2,7 @@
 #import "LTPlaylistStore.h"
 #import "LTAuth.h"
 #import "LTLog.h"
+#import "LTHTTPCompat.h"
 #import <CommonCrypto/CommonDigest.h>
 
 NSString *const LTAPIKey = @"AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
@@ -303,8 +304,7 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     // interface for tens of milliseconds on an iPhone 4S.
     [NSURLConnection sendAsynchronousRequest:request queue:LTJSONParseQueue()
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        NSInteger statusCode = [response isKindOfClass:[NSHTTPURLResponse class]]
-                             ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        NSInteger statusCode = LTHTTPStatusCode(response);
         NSString *bodyText = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
         NSError *error = connectionError;
         id obj = nil;

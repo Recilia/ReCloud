@@ -6,8 +6,9 @@
 [Theos](https://theos.dev). It targets iOS 6.0+ on armv7 and also builds for arm64, and talks to
 YouTube's unofficial InnerTube API for browsing, search, playback and library access.
 
-> The app still installs as `ReinMusic` with bundle id `com.legacymusic.app`, so existing updates
-> and TLSFix exceptions keep working. Only the display name is Re:Cloud.
+> The app installs as `ReCloud` with bundle id `com.legacymusic.app`, so existing updates and
+> TLSFix exceptions keep working. Up to 5.2.5 it was called `ReinMusic`; installing this build
+> replaces that bundle.
 
 ## Features
 
