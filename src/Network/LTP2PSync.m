@@ -2,6 +2,7 @@
 #import "LTSyncServer.h"
 #import "LTPlaylistStore.h"
 #import "LTLog.h"
+#import "LTHTTPCompat.h"
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -111,7 +112,7 @@ static NSMutableArray *LTP2PActiveSyncs;
     }
 
     // 2) Browse for the peer's server.
-    self.browser = [[NSNetServiceBrowser alloc] init];
+    self.browser = [[LTNetServiceBrowserClass() alloc] init];
     self.browser.delegate = self;
     [self.browser searchForServicesOfType:LTP2PServiceType inDomain:@"local."];
 

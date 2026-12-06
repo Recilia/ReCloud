@@ -4,6 +4,7 @@
 #import "LTYouTubeClient.h"
 #import "LTLog.h"
 #import "LTTheme.h"
+#import "LTHTTPCompat.h"
 #include <dlfcn.h>
 
 // Google's sign-in page in an in-app browser, offered on every device.
@@ -263,7 +264,7 @@ static id LTWKHTTPCookieStore(void) {
 }
 
 - (NSURLRequest *)loginRequest {
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LTSignInWebURL]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:LTSignInWebURL]
                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                       timeoutInterval:60.0];
     // Pretend to be a very old Android browser so Google serves its

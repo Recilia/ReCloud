@@ -104,13 +104,13 @@ static NSInteger LTCompareVersions(NSString *a, NSString *b) {
 
     NSURL *url = [NSURL URLWithString:LTUpdaterLatestReleaseURL];
     NSMutableURLRequest *request =
-        [NSMutableURLRequest requestWithURL:url
+        [LTMutableURLRequestClass() requestWithURL:url
                                 cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                             timeoutInterval:20.0];
     [request setValue:LTUpdaterUserAgent forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"application/vnd.github.v3+json" forHTTPHeaderField:@"Accept"];
 
-    [NSURLConnection sendAsynchronousRequest:request
+    [LTConnectionClass() sendAsynchronousRequest:request
                                        queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         if (connectionError) {

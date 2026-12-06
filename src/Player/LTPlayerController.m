@@ -1013,13 +1013,13 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
     NSString *path = [LTTempDirectory() stringByAppendingPathComponent:(self.pendingMuxed ? @"lt_track.mp4" : @"lt_track.m4a")];
     [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
 
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:120.0];
     [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
     BOOL hasN = ([urlString rangeOfString:@"&n="].location != NSNotFound || [urlString rangeOfString:@"?n="].location != NSNotFound);
     LTLog(@"START_DOWNLOAD videoId=%@ host=%@ hasN=%d fullurl=%@", self.streamVideoId, [request.URL host], hasN, urlString);
-    self.streamConnection = [[NSURLConnection alloc] initWithRequest:request delegate:self startImmediately:YES];
+    self.streamConnection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:YES];
     [self resetStreamWatchdog];
 }
 

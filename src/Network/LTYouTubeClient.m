@@ -259,7 +259,7 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     NSString *urlString = [NSString stringWithFormat:@"https://%@/youtubei/v1/%@?key=%@&prettyPrint=false",
                            host, path, LTAPIKey];
     NSURL *url = [NSURL URLWithString:urlString];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:url
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setHTTPMethod:@"POST"];
@@ -302,7 +302,7 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     // caller already expected to run. Passing [NSOperationQueue mainQueue] here
     // put all of that on the main thread, so a large feed response stalled the
     // interface for tens of milliseconds on an iPhone 4S.
-    [NSURLConnection sendAsynchronousRequest:request queue:LTJSONParseQueue()
+    [LTConnectionClass() sendAsynchronousRequest:request queue:LTJSONParseQueue()
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         NSInteger statusCode = LTHTTPStatusCode(response);
         NSString *bodyText = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
@@ -1393,11 +1393,11 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
 - (void)loadCaptionTracksFromWatchPage:(NSString *)videoId
                              completion:(void (^)(NSString *captionURL, NSError *error))completion {
     NSString *urlString = [NSString stringWithFormat:@"https://www.youtube.com/watch?v=%@", videoId];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
-    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+    [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         if (connectionError || !data.length) {
             LTLog(@"LYRICS watch page fetch error videoId=%@ err=%@", videoId, connectionError ?: @"no-data");
@@ -1516,11 +1516,11 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     if ([urlString rangeOfString:@"fmt="].location == NSNotFound) {
         requestURL = [urlString stringByAppendingString:[NSString stringWithFormat:@"%@fmt=1", connector]];
     }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:requestURL]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:requestURL]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
-    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+    [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         if (connectionError) {
             if (completion) completion(nil, connectionError);
@@ -2003,7 +2003,7 @@ static UIImage *LTTrimmedArtworkImage(UIImage *image, BOOL allowCenterCrop) {
                diskPath:(NSString *)diskPath
               cacheKey:(NSString *)cacheKey
              completion:(void (^)(UIImage *image))completion {
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
                                                             cachePolicy:NSURLRequestReturnCacheDataElseLoad
                                                         timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
@@ -2057,7 +2057,7 @@ static UIImage *LTTrimmedArtworkImage(UIImage *image, BOOL allowCenterCrop) {
             }];
         [task resume];
     } else {
-        [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+        [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                                completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
             handleResponse(data, connectionError);
         }];
