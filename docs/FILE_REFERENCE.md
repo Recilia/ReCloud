@@ -27,8 +27,9 @@ The application delegate and the place where the app's root UI is assembled. The
 methods: `makeTabBarController` (builds the five-tab root — Home, Search, Library, Now Playing,
 Settings — each wrapped in a `UINavigationController`), `standardRootViewController` (wraps that tab
 controller in `LTSplitContainerViewController` on iPad), and `applyDisplayModeAnimated:` (re-applies
-the iPod-mode / one-handed-mode root). The implementation installs an uncaught-exception handler
-that writes crash reports to `lt_crash.txt` in the temp directory, configures the `AVAudioSession`
+the iPod-mode / one-handed-mode root). The implementation installs the `LTCrashReporter` handlers
+before `UIApplicationMain`, so faults during launch are written to `lt_crash.txt` and
+`lt_launch.log`, configures the `AVAudioSession`
 for background playback, registers `MPRemoteCommandCenter` handlers (play/pause/next/previous/
 position) so lock-screen and headphone controls work, and handles `remoteControlReceivedWithEvent:`. The
 15-second skip commands are deliberately never registered: enabling them with preferred intervals is

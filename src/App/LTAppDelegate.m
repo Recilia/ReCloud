@@ -121,8 +121,9 @@
     label.backgroundColor = [UIColor clearColor];
     label.text = [NSString stringWithFormat:
                   @"Re:Cloud could not finish starting.\n\n%@\n%@\n\n"
-                  @"A report was saved to Documents/lt_crash.txt.",
-                  exception.name ?: @"(unknown)", exception.reason ?: @""];
+                  @"A report was saved to %@.",
+                  exception.name ?: @"(unknown)", exception.reason ?: @"",
+                  LTCrashReporterReportPath() ?: @"the app's storage"];
     [controller.view addSubview:label];
 
     self.window.rootViewController = controller;

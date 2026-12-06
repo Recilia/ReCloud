@@ -18,14 +18,44 @@ static BOOL gHasPending = NO;
 static NSString *gPreviousCrash = nil;
 static NSString *gPreviousLog = nil;
 
-static NSString *LTCRDocumentsDirectory(void) {
-    static NSString *docs;
+static BOOL LTCRDirectoryIsWritable(NSString *path) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *probe = [path stringByAppendingPathComponent:@".lt_crash_probe"];
+    if ([fm createFileAtPath:probe contents:[NSData data] attributes:nil]) {
+        [fm removeItemAtPath:probe error:NULL];
+        return YES;
+    }
+    return NO;
+}
+
+// Where the crash/log files go. Documents is the right place for a sandboxed
+// install, but a /Applications install on iOS 6 has no container: the directory
+// does not exist, creating it under the (root-owned) app bundle fails, and every
+// write below then failed silently. That is why an iOS 6 launch fault produced
+// no lt_crash.txt and never showed the report screen. Fall back to the legacy
+// jailbreak location LTDataDirectory also uses, then to /tmp, so a fault is
+// always recorded somewhere reachable from Filza/iFile.
+static NSString *LTCRLogDirectory(void) {
+    static NSString *dir;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
+        NSFileManager *fm = [NSFileManager defaultManager];
+        NSMutableArray *candidates = [NSMutableArray array];
         NSArray *paths = NSSearchPathForDirectoriesInDomains(NSDocumentDirectory, NSUserDomainMask, YES);
-        docs = paths.count ? [paths objectAtIndex:0] : NSTemporaryDirectory();
+        if (paths.count) [candidates addObject:[paths objectAtIndex:0]];
+        [candidates addObject:@"/var/mobile/Documents/LegacyMusic"];
+        [candidates addObject:@"/tmp"];
+        for (NSString *candidate in candidates) {
+            [fm createDirectoryAtPath:candidate withIntermediateDirectories:YES attributes:nil error:NULL];
+            if (LTCRDirectoryIsWritable(candidate)) {
+                dir = candidate;
+                break;
+            }
+        }
+        if (!dir.length) dir = NSTemporaryDirectory();
+        if (!dir.length) dir = @"/tmp";
     });
-    return docs;
+    return dir;
 }
 
 static void LTCRCopyPath(const char *source, char *destination) {
@@ -150,9 +180,9 @@ void LTCrashReporterInstall(void) {
     if (gInstalled) return;
     gInstalled = YES;
 
-    NSString *documents = LTCRDocumentsDirectory();
-    LTCRCopyPath([[documents stringByAppendingPathComponent:@"lt_crash.txt"] UTF8String], gCrashPath);
-    LTCRCopyPath([[documents stringByAppendingPathComponent:@"lt_launch.log"] UTF8String], gLogPath);
+    NSString *directory = LTCRLogDirectory();
+    LTCRCopyPath([[directory stringByAppendingPathComponent:@"lt_crash.txt"] UTF8String], gCrashPath);
+    LTCRCopyPath([[directory stringByAppendingPathComponent:@"lt_launch.log"] UTF8String], gLogPath);
 
     NSString *crashPath = [NSString stringWithUTF8String:gCrashPath];
     NSString *logPath = [NSString stringWithUTF8String:gLogPath];
@@ -240,6 +270,12 @@ void LTCrashReporterClear(void) {
     gPreviousLog = nil;
     gHasPending = NO;
     LTCRWriteCString(gLogPath, [LTCRLogHeader() UTF8String], YES);
+}
+
+NSString *LTCrashReporterReportPath(void) {
+    if (!gInstalled) LTCrashReporterInstall();
+    if (!gCrashPath[0]) return nil;
+    return [NSString stringWithUTF8String:gCrashPath];
 }
 
 void LTCrashReporterMarkLaunchComplete(void) {
