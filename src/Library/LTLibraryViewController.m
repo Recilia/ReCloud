@@ -456,6 +456,11 @@ typedef NS_ENUM(NSInteger, LTLibrarySegment) {
     return @"";
 }
 
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view
+       forSection:(NSInteger)section {
+    [LTTheme styleHeaderFooterView:view];
+}
+
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
     static NSString *TrackCellId = @"LTLibraryTrackCell";
     static NSString *BucketCellId = @"LTLibraryBucketCell";

@@ -46,7 +46,7 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
     _tableView.dataSource = self;
     _tableView.delegate = self;
     _tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _tableView.backgroundColor = [LTTheme groupedBackground];
+    [LTTheme styleTableView:_tableView grouped:YES];
 
     CGFloat width = bounds.size.width;
     CGFloat margin = 12.0f;
@@ -111,7 +111,7 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     self.view.backgroundColor = [LTTheme groupedBackground];
-    _tableView.backgroundColor = [LTTheme groupedBackground];
+    [LTTheme styleTableView:_tableView grouped:YES];
     _headerView.backgroundColor = [LTTheme groupedBackground];
     [_tableView reloadData];
 }
@@ -176,7 +176,7 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
         button.tag = section;
         [button setTitle:@"See All" forState:UIControlStateNormal];
         button.titleLabel.font = [UIFont systemFontOfSize:13];
-        [button setTitleColor:[UIColor colorWithRed:0.1f green:0.4f blue:0.85f alpha:1.0f]
+        [button setTitleColor:[LTTheme accent]
                      forState:UIControlStateNormal];
         [button addTarget:self action:@selector(seeAllTapped:) forControlEvents:UIControlEventTouchUpInside];
         [view addSubview:button];

@@ -12,9 +12,9 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
 
 + (LTThemeMode)mode {
     NSNumber *saved = [[NSUserDefaults standardUserDefaults] objectForKey:kLTThemeMode];
-    if (!saved) return LTThemeModeDark; // black + red dark is the default
+    if (!saved) return LTThemeModeLight; // light is the default
     NSInteger mode = [saved integerValue];
-    if (mode < LTThemeModeSystem || mode > LTThemeModeDark) return LTThemeModeDark;
+    if (mode < LTThemeModeSystem || mode > LTThemeModeDark) return LTThemeModeLight;
     return (LTThemeMode)mode;
 }
 
@@ -122,8 +122,32 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
 
 + (void)styleTableView:(UITableView *)tableView grouped:(BOOL)grouped {
     if (!tableView) return;
+    // On iOS 6 a grouped table still paints its pinstripe/texture background
+    // view over -backgroundColor, so clearing it is what actually lets the
+    // dark palette through. iOS 7+ has no such view and ignores the nil.
+    tableView.backgroundView = nil;
     tableView.backgroundColor = grouped ? [self groupedBackground] : [self background];
     tableView.separatorColor = [self separator];
+    tableView.indicatorStyle = [self isDark] ? UIScrollViewIndicatorStyleWhite
+                                             : UIScrollViewIndicatorStyleDefault;
+    if ([tableView respondsToSelector:@selector(setSectionIndexColor:)]) {
+        tableView.sectionIndexColor = [self secondaryText];
+    }
+}
+
++ (void)styleHeaderFooterView:(UIView *)view {
+    if (!view) return;
+    view.backgroundColor = [UIColor clearColor];
+    if (![view isKindOfClass:[UITableViewHeaderFooterView class]]) return;
+
+    UITableViewHeaderFooterView *headerFooter = (UITableViewHeaderFooterView *)view;
+    headerFooter.contentView.backgroundColor = [UIColor clearColor];
+    headerFooter.textLabel.backgroundColor = [UIColor clearColor];
+    headerFooter.textLabel.textColor = [self secondaryText];
+    // iOS 6 draws an embossed shadow under grouped header text; on a dark
+    // background that reads as a smudge, so remove it.
+    headerFooter.textLabel.shadowColor = [UIColor clearColor];
+    headerFooter.textLabel.shadowOffset = CGSizeZero;
 }
 
 @end

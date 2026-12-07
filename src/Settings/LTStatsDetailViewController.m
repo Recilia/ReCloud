@@ -48,14 +48,14 @@ static NSString *LTDetailFormatDuration(NSTimeInterval seconds) {
     _tableView.dataSource = self;
     _tableView.delegate = self;
     _tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    _tableView.backgroundColor = [LTTheme groupedBackground];
+    [LTTheme styleTableView:_tableView grouped:YES];
     [self.view addSubview:_tableView];
 }
 
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     self.view.backgroundColor = [LTTheme groupedBackground];
-    _tableView.backgroundColor = [LTTheme groupedBackground];
+    [LTTheme styleTableView:_tableView grouped:YES];
     [_tableView reloadData];
 }
 

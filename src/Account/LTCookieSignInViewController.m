@@ -40,7 +40,8 @@
     self.hintLabel.textColor = [LTTheme secondaryText];
     self.hintLabel.numberOfLines = 0;
     self.hintLabel.text = @"Paste the whole cookie line from a desktop browser signed into "
-                           "YouTube Music — SID=…; HSID=…; SAPISID=…";
+                           "YouTube Music (it starts with SID=… and includes SAPISID). "
+                           "Tap How do I get my cookies? for the steps.";
     [self.scrollView addSubview:self.hintLabel];
 
     self.cookieField = [[UITextView alloc] init];
@@ -57,6 +58,11 @@
     // textContainerInset is iOS 7+; the armv7 build still runs on iOS 6.
     if ([self.cookieField respondsToSelector:@selector(setTextContainerInset:)]) {
         self.cookieField.textContainerInset = UIEdgeInsetsMake(8, 6, 8, 6);
+    }
+    // UIKeyboardAppearanceDark is iOS 7+ (iOS 6's value 1 means "alert").
+    if ([[UIDevice currentDevice].systemVersion doubleValue] >= 7.0) {
+        self.cookieField.keyboardAppearance = [LTTheme isDark] ? UIKeyboardAppearanceDark
+                                                                : UIKeyboardAppearanceLight;
     }
     [self.scrollView addSubview:self.cookieField];
 
@@ -76,7 +82,8 @@
     self.guideButton = [self buttonWithTitle:@"How do I get my cookies?" action:@selector(guideTapped:)];
     [self.scrollView addSubview:self.guideButton];
 
-    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
+    // White reads against the red Sign In button in both themes.
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
     self.spinner.hidesWhenStopped = YES;
     [self.scrollView addSubview:self.spinner];
 
@@ -225,7 +232,7 @@
                 // the server returned no account for it. Say that, and point at
                 // the fuller paste, without claiming the value itself is wrong.
                 [strongSelf showMessage:@"No account came back"
-                                   body:[NSString stringWithFormat:@"YouTube Music returned no account for that paste, so nothing was changed.\n\nServer said: %@.\n\nA whole cookie line (SID=…; HSID=…; SAPISID=…) is the most reliable thing to paste: tap How do I get my cookies? and copy the cookies as shown in step 4.", checked]];
+                                   body:[NSString stringWithFormat:@"YouTube Music returned no account for that paste, so nothing was changed.\n\nServer said: %@.\n\nA whole cookie line (SID=…; HSID=…; SAPISID=…) is the most reliable thing to paste: tap How do I get my cookies? and copy the Cookie header as shown in step 3.", checked]];
                 return;
             }
             [strongSelf showMessage:@"No account came back"

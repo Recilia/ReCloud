@@ -74,6 +74,16 @@ typedef NS_ENUM(NSInteger, LTDebugSection) {
     return @"";
 }
 
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view
+       forSection:(NSInteger)section {
+    [LTTheme styleHeaderFooterView:view];
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayFooterView:(UIView *)view
+       forSection:(NSInteger)section {
+    [LTTheme styleHeaderFooterView:view];
+}
+
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     if (section != LTDebugSectionDisplay) return @"";
     UIWindow *win = self.view.window;

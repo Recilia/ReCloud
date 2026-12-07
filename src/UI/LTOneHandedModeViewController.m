@@ -21,7 +21,7 @@
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.tableView.backgroundColor = [LTTheme groupedBackground];
+    [LTTheme styleTableView:self.tableView grouped:YES];
     [self.view addSubview:self.tableView];
 }
 
@@ -33,7 +33,7 @@
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     self.view.backgroundColor = [LTTheme groupedBackground];
-    self.tableView.backgroundColor = [LTTheme groupedBackground];
+    [LTTheme styleTableView:self.tableView grouped:YES];
     [self.tableView reloadData];
 }
 
@@ -49,6 +49,11 @@
 
 - (NSString *)tableView:(UITableView *)tableView titleForFooterInSection:(NSInteger)section {
     return @"Shrinks the app to the classic screen size and pins it to a bottom corner so it is easier to reach with one hand.";
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayFooterView:(UIView *)view
+       forSection:(NSInteger)section {
+    [LTTheme styleHeaderFooterView:view];
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {

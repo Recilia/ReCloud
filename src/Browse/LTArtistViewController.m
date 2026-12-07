@@ -42,7 +42,7 @@
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    self.tableView.backgroundColor = [LTTheme groupedBackground];
+    [LTTheme styleTableView:self.tableView grouped:YES];
     [self.view addSubview:self.tableView];
     __weak LTArtistViewController *weakSelf = self;
     [self.tableView lt_addSongMenuWithViewController:self
@@ -65,7 +65,7 @@
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     self.view.backgroundColor = [LTTheme groupedBackground];
-    self.tableView.backgroundColor = [LTTheme groupedBackground];
+    [LTTheme styleTableView:self.tableView grouped:YES];
     [self.tableView reloadData];
 }
 
@@ -114,6 +114,11 @@
 - (NSString *)tableView:(UITableView *)tableView titleForHeaderInSection:(NSInteger)section {
     if (section == 0 && self.topSongs.count) return @"Top Songs";
     return @"Albums";
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view
+       forSection:(NSInteger)section {
+    [LTTheme styleHeaderFooterView:view];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {

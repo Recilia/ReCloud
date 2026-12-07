@@ -1,4 +1,5 @@
 #import "LTAuth.h"
+#import "LTHTTPCompat.h"
 #import <CommonCrypto/CommonDigest.h>
 
 NSString *const LTAuthDidChangeNotification = @"LTAuthDidChangeNotification";
@@ -51,6 +52,57 @@ static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *origin) 
         [hex appendFormat:@"%02x", digest[i]];
     }
     return [NSString stringWithFormat:@"SAPISIDHASH %lld_%@", seconds, hex];
+}
+
+static NSString *LTAuthTrimmed(NSString *text) {
+    return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+static BOOL LTAuthLooksLikeCookieName(NSString *name) {
+    if (!name.length || name.length > 64) return NO;
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:
+                               @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-."];
+    NSCharacterSet *disallowed = [allowed invertedSet];
+    return [name rangeOfCharacterFromSet:disallowed].location == NSNotFound;
+}
+
+static NSString *LTAuthUnquotedValue(NSString *value) {
+    if (value.length >= 2) {
+        unichar first = [value characterAtIndex:0];
+        unichar last = [value characterAtIndex:(NSUInteger)(value.length - 1)];
+        if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
+            return [value substringWithRange:NSMakeRange(1, (NSUInteger)(value.length - 2))];
+        }
+    }
+    return value;
+}
+
+// One pasted line, which may be a "name=value; name=value" header, a quoted
+// token, or one row of a browser's cookie table (Name<TAB>Value<TAB>Domain …).
+// Returns the cookie pairs that line contributes, or nil when it carries none.
+static NSString *LTAuthCookiePairsFromEntry(NSString *entry) {
+    NSArray *columns = [entry componentsSeparatedByString:@"\t"];
+    if (columns.count >= 2) {
+        NSString *name = LTAuthTrimmed([columns objectAtIndex:0]);
+        NSString *value = LTAuthTrimmed([columns objectAtIndex:1]);
+        // Chrome/Edge/Firefox copy the table header too ("Name  Value  Domain …").
+        if ([name caseInsensitiveCompare:@"Name"] == NSOrderedSame &&
+            [value caseInsensitiveCompare:@"Value"] == NSOrderedSame) {
+            return nil;
+        }
+        // A copied Network request-header row: "cookie<TAB>SID=…; HSID=…".
+        if ([name caseInsensitiveCompare:@"cookie"] == NSOrderedSame) {
+            return [value rangeOfString:@"="].location == NSNotFound ? nil : value;
+        }
+        if (LTAuthLooksLikeCookieName(name) && value.length) {
+            value = LTAuthUnquotedValue(value);
+            if (value.length) return [NSString stringWithFormat:@"%@=%@", name, value];
+        }
+        // Anything else in a table row (a notice, a URL, a header name) is not
+        // a cookie; fall through only when the row itself looks like pairs.
+    }
+    if ([entry rangeOfString:@"="].location != NSNotFound) return entry;
+    return nil;
 }
 
 static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name) {
@@ -145,19 +197,24 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
 
     NSArray *lines = [text componentsSeparatedByCharactersInSet:
                       [NSCharacterSet newlineCharacterSet]];
-    if (lines.count > 1) {
-        // Several requests headers / cookies pasted together: keep the pairs.
-        NSMutableArray *parts = [NSMutableArray array];
-        for (NSString *line in lines) {
-            NSString *entry = [self cookieEntryFromPastedLine:line];
-            if (!entry.length) continue;
-            if ([entry rangeOfString:@"="].location == NSNotFound) continue;
-            [parts addObject:entry];
-        }
-        if (parts.count) text = [parts componentsJoinedByString:@"; "];
-    } else {
+    NSMutableArray *parts = [NSMutableArray array];
+    for (NSString *line in lines) {
+        NSString *entry = [self cookieEntryFromPastedLine:line];
+        if (!entry.length) continue;
+        NSString *pairs = LTAuthCookiePairsFromEntry(entry);
+        if (pairs.length) [parts addObject:pairs];
+    }
+    if (parts.count) {
+        // Several request headers, cookie rows or cookies pasted together: keep
+        // every pair and join them into one Cookie: header.
+        text = [parts componentsJoinedByString:@"; "];
+    } else if (lines.count == 1) {
+        // No "name=value" at all: keep the single value for the bare-token
+        // handling below.
         NSString *entry = [self cookieEntryFromPastedLine:text];
         if (entry.length) text = entry;
+    } else {
+        return nil;
     }
 
     text = [text stringByReplacingOccurrencesOfString:@"\t" withString:@" "];
@@ -195,7 +252,7 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
     // a strong dyld import bound to CFNetwork, so on iOS 6 — where the class is
     // in Foundation — dyld aborts with "Symbol not found" before main() runs.
     // Look the class up by name so the import never exists; iOS 6 has it.
-    Class storageClass = NSClassFromString(@"NSHTTPCookieStorage");
+    Class storageClass = LTResolveNetworkClass(@"NSHTTPCookieStorage");
     id storage = [(id)storageClass sharedHTTPCookieStorage];
     if (![storage respondsToSelector:@selector(cookies)]) return nil;
     NSArray *cookies = [storage cookies];

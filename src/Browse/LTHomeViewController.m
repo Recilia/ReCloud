@@ -421,6 +421,11 @@
     return @"";
 }
 
+- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view
+       forSection:(NSInteger)section {
+    [LTTheme styleHeaderFooterView:view];
+}
+
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     if (section < 0 || section >= (NSInteger)self.sections.count) return 0;
     NSString *kind = [self.sections objectAtIndex:(NSUInteger)section][@"kind"];

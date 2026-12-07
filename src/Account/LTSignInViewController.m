@@ -511,7 +511,7 @@ static id LTWKHTTPCookieStore(void) {
     // NSHTTPCookie is in Foundation on iOS 6 and in CFNetwork from the iOS 7 SDK
     // on. A direct class reference compiles to a strong dyld import bound to
     // CFNetwork, which iOS 6 cannot resolve before main(), so ask by name.
-    Class cookieClass = NSClassFromString(@"NSHTTPCookie");
+    Class cookieClass = LTResolveNetworkClass(@"NSHTTPCookie");
     for (NSHTTPCookie *cookie in cookies) {
         if (cookieClass && ![cookie isKindOfClass:cookieClass]) continue;
         NSString *domain = [cookie.domain lowercaseString];
