@@ -14,17 +14,12 @@
     if (![UIView instancesRespondToSelector:@selector(traitCollection)]) {
         return nil;
     }
-    id existing = [super traitCollection];
+    UITraitCollection *existing = [super traitCollection];
     if (![LTOneHandedMode isActive]) return existing;
-    if ([existing horizontalSizeClass] != UIUserInterfaceSizeClassRegular) return existing;
-    // UITraitCollection is iOS 8+. Naming the class directly would make it a
-    // strong dyld import and kill the launch on iOS 6/7, so resolve it by name;
-    // on those systems -traitCollection does not exist and this is never reached.
-    Class traitClass = NSClassFromString(@"UITraitCollection");
-    if (!traitClass) return existing;
-    id compact = [traitClass traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassCompact];
-    if (!compact) return existing;
-    return [traitClass traitCollectionWithTraitsFromCollections:@[existing, compact]];
+    if (existing.horizontalSizeClass != UIUserInterfaceSizeClassRegular) return existing;
+    UITraitCollection *compact =
+        [UITraitCollection traitCollectionWithHorizontalSizeClass:UIUserInterfaceSizeClassCompact];
+    return [UITraitCollection traitCollectionWithTraitsFromCollections:@[existing, compact]];
 }
 
 @end

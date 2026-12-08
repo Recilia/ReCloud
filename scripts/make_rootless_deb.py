@@ -38,14 +38,14 @@ THEOS_BIN = Path(os.environ.get("THEOS", "/opt/theos")) / "bin"
 DM_PL = THEOS_BIN / "dm.pl"
 FAKEROOT_SH = THEOS_BIN / "fakeroot.sh"
 
-EXECUTABLE = "ReCloud"
-BUNDLE_NAME = "ReCloud.app"
+EXECUTABLE = "ReinMusic"
+BUNDLE_NAME = "ReinMusic.app"
 INSTALL_DIR = "var/jb/Applications"
 # The rootless build is published as its own app listing in the repo, so it
 # needs its own package identifier (the app's CFBundleIdentifier stays the
 # same, so it is still "the same app" to the user).
 PACKAGE = "com.legacymusic.app.rootless"
-PACKAGE_NAME = "ReCloud (Rootless)"
+PACKAGE_NAME = "ReinMusic (Rootless)"
 DESCRIPTION = "YouTube Music client for legacy iOS devices (rootless jailbreaks, iOS 15+)"
 MAINTAINER = "Rein <rein@localhost>"
 AUTHOR = "Rein <rein@localhost>"
@@ -54,7 +54,7 @@ SECTION = "Multimedia"
 POSTINST = """#!/bin/sh
 # Register the app with the system so it shows up on the home screen.
 if [ -x /var/jb/usr/bin/uicache ]; then
-    /var/jb/usr/bin/uicache -p /var/jb/Applications/ReCloud.app >/dev/null 2>&1 || true
+    /var/jb/usr/bin/uicache -p /var/jb/Applications/ReinMusic.app >/dev/null 2>&1 || true
 elif [ -x /usr/bin/uicache ]; then
     /usr/bin/uicache >/dev/null 2>&1 || true
 fi
@@ -68,7 +68,7 @@ def run(cmd: list) -> None:
 
 
 def default_ipa() -> Path:
-    ipas = [p for p in ROOT.glob("Re*-*.ipa") if not p.name.endswith("-legacy.ipa")]
+    ipas = [p for p in ROOT.glob("ReinMusic-*.ipa") if not p.name.endswith("-legacy.ipa")]
     if not ipas:
         raise SystemExit("No modern .ipa found; run make_modern_ipa.py first.")
     return max(ipas, key=lambda p: p.stat().st_mtime)

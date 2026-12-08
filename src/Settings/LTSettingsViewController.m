@@ -30,7 +30,7 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
     LTSettingsSectionData,
     LTSettingsSectionAbout,
     LTSettingsSectionCredits,
-    LTSettingsSectionDevelopers,
+    LTSettingsSectionBranding,
 };
 
 @interface LTSettingsViewController () <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate, UIActionSheetDelegate>
@@ -76,7 +76,7 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
     self.tableView.dataSource = self;
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [LTTheme styleTableView:self.tableView grouped:YES];
+    self.tableView.backgroundColor = [LTTheme groupedBackground];
     [self.view addSubview:self.tableView];
 
     [[NSNotificationCenter defaultCenter] addObserver:self
@@ -134,7 +134,7 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
 
 - (void)applyTheme {
     self.view.backgroundColor = [LTTheme groupedBackground];
-    [LTTheme styleTableView:self.tableView grouped:YES];
+    self.tableView.backgroundColor = [LTTheme groupedBackground];
 }
 
 #pragma mark - Controls
@@ -453,10 +453,9 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
         return;
     }
     if (alertView.tag == 955) {
-        // 0 is Cancel; 1/2/3 are Light / Dark / System.
-        if (buttonIndex < 1) return;
-        LTThemeMode mode = (buttonIndex == 1) ? LTThemeModeLight
-                          : (buttonIndex == 2) ? LTThemeModeDark
+        // Dark / Light / System -> LTThemeMode values 2 / 1 / 0.
+        LTThemeMode mode = (buttonIndex == 1) ? LTThemeModeDark
+                          : (buttonIndex == 2) ? LTThemeModeLight
                           : LTThemeModeSystem;
         [LTTheme setMode:mode];
         [self.tableView reloadData];
@@ -558,7 +557,7 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
         case LTSettingsSectionData: return @"Data management";
         case LTSettingsSectionAbout: return @"About";
         case LTSettingsSectionCredits: return @"Credits";
-        case LTSettingsSectionDevelopers: return @"Developers";
+        case LTSettingsSectionBranding: return @"Branding";
         default: return @"";
     }
 }
@@ -570,21 +569,7 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
         return name.length ? [NSString stringWithFormat:@"Signed in as %@", name]
                            : @"Signed in to Google.";
     }
-    if (![LTSignInViewController webSignInSupported]) {
-        return @"Cookies Sign-In works on every device. It uses the cookies of a browser that is "
-               "already signed into YouTube Music.";
-    }
     return @"Sign in to personalize Home, your library and listening history.";
-}
-
-- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view
-       forSection:(NSInteger)section {
-    [LTTheme styleHeaderFooterView:view];
-}
-
-- (void)tableView:(UITableView *)tableView willDisplayFooterView:(UIView *)view
-       forSection:(NSInteger)section {
-    [LTTheme styleHeaderFooterView:view];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
@@ -595,8 +580,8 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
         case LTSettingsSectionAppearance: return [self appearanceRowCount];
         case LTSettingsSectionData: return 9;
         case LTSettingsSectionAbout: return 2;
-        case LTSettingsSectionCredits: return 3;
-        case LTSettingsSectionDevelopers: return 3;
+        case LTSettingsSectionCredits: return 5;
+        case LTSettingsSectionBranding: return 2;
         default: return 0;
     }
 }
@@ -654,22 +639,21 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
             break;
         }
         case LTSettingsSectionAccount: {
-            // Two ways in, then the way out. Cookies Sign-In comes first because
-            // it is the only route that works on every device (32-bit hardware
-            // cannot run Google's page); Google Sign-In follows for newer devices.
+            // Two ways in, then the way out: the Google page in an in-app
+            // browser, the SAPISID paste route, and Log Out below them.
             BOOL signedIn = [[LTAuth sharedAuth] signedIn];
             if (indexPath.row == 0) {
-                cell.textLabel.text = @"Cookies Sign-In";
-                cell.detailTextLabel.text = @"Works on every device";
-                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
-                cell.selectionStyle = UITableViewCellSelectionStyleBlue;
-            } else if (indexPath.row == 1) {
                 cell.textLabel.text = @"Google Sign-In";
                 // 32-bit hardware cannot run the page; the row stays so the
                 // screen can explain and point at Cookies Sign-In.
                 cell.detailTextLabel.text = [LTSignInViewController webSignInSupported]
                     ? @"Web page"
-                    : @"Not available on 32-bit";
+                    : @"Unavailable here";
+                cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+                cell.selectionStyle = UITableViewCellSelectionStyleBlue;
+            } else if (indexPath.row == 1) {
+                cell.textLabel.text = @"Cookies Sign-In";
+                cell.detailTextLabel.text = @"Paste cookies";
                 cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
                 cell.selectionStyle = UITableViewCellSelectionStyleBlue;
             } else {
@@ -761,19 +745,19 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
                 cell.detailTextLabel.text = self.storageStatsLoaded
                     ? [NSString stringWithFormat:@"%.1f MB", self.cachedArtworkMB]
                     : @"…";
-                cell.textLabel.textColor = [LTTheme accent];
+                cell.textLabel.textColor = [UIColor redColor];
                 cell.selectionStyle = UITableViewCellSelectionStyleBlue;
             } else if (indexPath.row == 6) {
                 cell.textLabel.text = @"Clear Offline Downloads";
-                cell.textLabel.textColor = [LTTheme accent];
+                cell.textLabel.textColor = [UIColor redColor];
                 cell.selectionStyle = UITableViewCellSelectionStyleBlue;
             } else if (indexPath.row == 7) {
                 cell.textLabel.text = @"Reset Listening Stats";
-                cell.textLabel.textColor = [LTTheme accent];
+                cell.textLabel.textColor = [UIColor redColor];
                 cell.selectionStyle = UITableViewCellSelectionStyleBlue;
             } else {
                 cell.textLabel.text = @"Clear Search History";
-                cell.textLabel.textColor = [LTTheme accent];
+                cell.textLabel.textColor = [UIColor redColor];
                 cell.selectionStyle = UITableViewCellSelectionStyleBlue;
             }
             break;
@@ -792,28 +776,32 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
             break;
         }
         case LTSettingsSectionCredits: {
-            static NSArray *contacts = nil;
+            static NSArray *names = nil;
+            static NSArray *roles = nil;
             static dispatch_once_t once;
             dispatch_once(&once, ^{
-                contacts = @[ @"Discord: @ncros",
-                              @"GitHub: @Recilia",
-                              @"Email: ncros@duck.com" ];
+                names = @[ @"Rein",
+                           @"iReaching",
+                           @"Discord: @ncros",
+                           @"Github: @Recilia",
+                           @"Email: ncros@duck.com" ];
+                roles = @[ @"Developer", @"Developer", @"", @"", @"" ];
             });
-            cell.textLabel.text = [contacts objectAtIndex:(NSUInteger)indexPath.row];
-            cell.detailTextLabel.text = @"";
+            cell.textLabel.text = [names objectAtIndex:(NSUInteger)indexPath.row];
+            cell.detailTextLabel.text = [roles objectAtIndex:(NSUInteger)indexPath.row];
             cell.accessoryView = nil;
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.detailTextLabel.textColor = [LTTheme secondaryText];
             break;
         }
-        case LTSettingsSectionDevelopers: {
-            static NSArray *names = nil;
-            static dispatch_once_t once;
-            dispatch_once(&once, ^{
-                names = @[ @"Rein", @"iReaching", @"Exelorent" ];
-            });
-            cell.textLabel.text = [names objectAtIndex:(NSUInteger)indexPath.row];
-            cell.detailTextLabel.text = @"Developer";
+        case LTSettingsSectionBranding: {
+            if (indexPath.row == 0) {
+                cell.textLabel.text = @"Exelorent";
+                cell.detailTextLabel.text = @"Branding";
+            } else {
+                cell.textLabel.text = @"Discord: @s.tyx";
+                cell.detailTextLabel.text = @"";
+            }
             cell.accessoryView = nil;
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             cell.detailTextLabel.textColor = [LTTheme secondaryText];
@@ -972,10 +960,10 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
     }
     if (indexPath.section == LTSettingsSectionAccount) {
         if (indexPath.row == 0) {
-            LTCookieSignInViewController *vc = [[LTCookieSignInViewController alloc] init];
+            LTSignInViewController *vc = [[LTSignInViewController alloc] init];
             [self.navigationController pushViewController:vc animated:YES];
         } else if (indexPath.row == 1) {
-            LTSignInViewController *vc = [[LTSignInViewController alloc] init];
+            LTCookieSignInViewController *vc = [[LTCookieSignInViewController alloc] init];
             [self.navigationController pushViewController:vc animated:YES];
         } else if ([[LTAuth sharedAuth] signedIn]) {
             [self confirmSignOut];
@@ -987,10 +975,10 @@ typedef NS_ENUM(NSInteger, LTSettingsSection) {
             [self presentIconPicker];
         } else if (indexPath.row == [self themeRowIndex]) {
             UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Theme"
-                                                            message:@"Light is the default. Dark is the YouTube-style black and red theme. System follows the OS on iOS 13+ and is light on older devices."
+                                                            message:@"Dark is the YouTube-style black and red theme. System follows the OS on iOS 13+ and is light on older devices."
                                                            delegate:self
                                                   cancelButtonTitle:@"Cancel"
-                                                  otherButtonTitles:@"Light", @"Dark", @"System", nil];
+                                                  otherButtonTitles:@"Dark", @"Light", @"System", nil];
             alert.tag = 955;
             [alert show];
         } else if (indexPath.row == 2) {

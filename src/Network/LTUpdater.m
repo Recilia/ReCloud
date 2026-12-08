@@ -1,6 +1,5 @@
 #import "LTUpdater.h"
 #import "LTLog.h"
-#import "LTHTTPCompat.h"
 #import <UIKit/UIKit.h>
 
 static NSString *const LTUpdaterLatestReleaseURL =
@@ -104,13 +103,13 @@ static NSInteger LTCompareVersions(NSString *a, NSString *b) {
 
     NSURL *url = [NSURL URLWithString:LTUpdaterLatestReleaseURL];
     NSMutableURLRequest *request =
-        [LTMutableURLRequestClass() requestWithURL:url
+        [NSMutableURLRequest requestWithURL:url
                                 cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                             timeoutInterval:20.0];
     [request setValue:LTUpdaterUserAgent forHTTPHeaderField:@"User-Agent"];
     [request setValue:@"application/vnd.github.v3+json" forHTTPHeaderField:@"Accept"];
 
-    [LTConnectionClass() sendAsynchronousRequest:request
+    [NSURLConnection sendAsynchronousRequest:request
                                        queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         if (connectionError) {
@@ -118,7 +117,10 @@ static NSInteger LTCompareVersions(NSString *a, NSString *b) {
             finish(nil, nil, connectionError);
             return;
         }
-        NSInteger status = LTHTTPStatusCode(response);
+        NSInteger status = 0;
+        if ([response isKindOfClass:[NSHTTPURLResponse class]]) {
+            status = [(NSHTTPURLResponse *)response statusCode];
+        }
         if (status != 200) {
             LTLog(@"UPDATER check http %d", (int)status);
             NSError *error = [NSError errorWithDomain:@"LTUpdater"

@@ -42,7 +42,7 @@ TOOLCHAIN = Path(os.environ.get("THEOS", "/opt/theos")) / "toolchain" / "linux" 
 LIPO = TOOLCHAIN / "lipo"
 VTOOL = TOOLCHAIN / "vtool"
 STORYBOARD = ROOT / "ipa_extras" / "LaunchScreen.storyboardc"
-EXECUTABLE = "ReCloud"
+EXECUTABLE = "ReinMusic"
 
 # arm64 deployment target: must stay compatible with iOS 11 and newer.
 MIN_OS = "11.0"
@@ -67,12 +67,12 @@ def default_deb() -> Path:
 
 
 def ipa_name(deb: Path) -> str:
-    # com.legacymusic.app_9.5-13+debug_iphoneos-arm.deb -> ReCloud-9.5-13.ipa
+    # com.legacymusic.app_9.5-13+debug_iphoneos-arm.deb -> ReinMusic-9.5-13.ipa
     stem = deb.stem
     if "_" in stem:
         stem = stem.split("_", 1)[1]
     version = stem.split("+", 1)[0]
-    return f"ReCloud-{version}.ipa"
+    return f"ReinMusic-{version}.ipa"
 
 
 def build_modern_ipa(deb: Path, out: Path) -> Path:

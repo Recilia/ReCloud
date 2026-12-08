@@ -60,7 +60,7 @@ static LTPlaylistPicker *activePicker = nil;
     self.panelView = [[UIView alloc] initWithFrame:CGRectMake((bounds.size.width - panelWidth) / 2.0f,
                                                               screenH - panelHeight - 12.0f - bottomInset,
                                                               panelWidth, panelHeight)];
-    self.panelView.backgroundColor = [LTTheme playerElevated];
+    self.panelView.backgroundColor = [UIColor colorWithWhite:0.11f alpha:1.0f];
     self.panelView.layer.cornerRadius = 12.0f;
     self.panelView.clipsToBounds = YES;
     self.panelView.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
@@ -69,7 +69,7 @@ static LTPlaylistPicker *activePicker = nil;
 
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(8, 8, panelWidth - 16, 18)];
     titleLabel.text = @"Add to Playlist";
-    titleLabel.textColor = [LTTheme playerText];
+    titleLabel.textColor = [UIColor whiteColor];
     titleLabel.font = [UIFont boldSystemFontOfSize:15];
     titleLabel.textAlignment = NSTextAlignmentCenter;
     titleLabel.backgroundColor = [UIColor clearColor];
@@ -108,9 +108,9 @@ static LTPlaylistPicker *activePicker = nil;
 
     UIButton *cancel = [UIButton buttonWithType:UIButtonTypeCustom];
     cancel.frame = CGRectMake(0, 54 + listHeight + 1, panelWidth, 47);
-    cancel.backgroundColor = [LTTheme playerSurface];
+    cancel.backgroundColor = [UIColor colorWithWhite:0.16f alpha:1.0f];
     cancel.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    [cancel setTitleColor:[LTTheme playerText] forState:UIControlStateNormal];
+    [cancel setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     [cancel setTitle:@"Cancel" forState:UIControlStateNormal];
     [cancel addTarget:self action:@selector(dismiss) forControlEvents:UIControlEventTouchUpInside];
     cancel.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleWidth;
@@ -140,7 +140,7 @@ static LTPlaylistPicker *activePicker = nil;
     row.titleEdgeInsets = UIEdgeInsetsMake(0, 16, 0, 16);
     row.titleLabel.font = [UIFont systemFontOfSize:15];
     row.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
-    [row setTitleColor:(accent ? [LTTheme playerAccent] : [LTTheme playerText])
+    [row setTitleColor:(accent ? [LTTheme accent] : [UIColor whiteColor])
               forState:UIControlStateNormal];
     [row setTitle:title forState:UIControlStateNormal];
     [row addTarget:self action:@selector(rowTouchDown:) forControlEvents:UIControlEventTouchDown];

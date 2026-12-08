@@ -4,7 +4,6 @@
 #import "LTYouTubeClient.h"
 #import "LTLog.h"
 #import "LTTheme.h"
-#import "LTMessagePopup.h"
 
 @interface LTCookieSignInViewController () <UITextViewDelegate>
 @property (nonatomic, strong) UIScrollView *scrollView;
@@ -41,8 +40,7 @@
     self.hintLabel.textColor = [LTTheme secondaryText];
     self.hintLabel.numberOfLines = 0;
     self.hintLabel.text = @"Paste the whole cookie line from a desktop browser signed into "
-                           "YouTube Music (it starts with SID=… and includes SAPISID). "
-                           "Tap How do I get my cookies? for the steps.";
+                           "YouTube Music — SID=…; HSID=…; SAPISID=…";
     [self.scrollView addSubview:self.hintLabel];
 
     self.cookieField = [[UITextView alloc] init];
@@ -60,11 +58,6 @@
     if ([self.cookieField respondsToSelector:@selector(setTextContainerInset:)]) {
         self.cookieField.textContainerInset = UIEdgeInsetsMake(8, 6, 8, 6);
     }
-    // UIKeyboardAppearanceDark is iOS 7+ (iOS 6's value 1 means "alert").
-    if ([[UIDevice currentDevice].systemVersion doubleValue] >= 7.0) {
-        self.cookieField.keyboardAppearance = [LTTheme isDark] ? UIKeyboardAppearanceDark
-                                                                : UIKeyboardAppearanceLight;
-    }
     [self.scrollView addSubview:self.cookieField];
 
     self.placeholderLabel = [[UILabel alloc] init];
@@ -75,19 +68,15 @@
     [self.cookieField addSubview:self.placeholderLabel];
 
     self.signInButton = [self buttonWithTitle:@"Sign In" action:@selector(signInTapped:)];
-    // The accent is the same neutral dark grey as the rest of the light UI;
-    // dark keeps a raised grey surface so it stays legible on black.
-    self.signInButton.backgroundColor = [LTTheme isDark] ? [LTTheme fill] : [LTTheme accent];
-    [self.signInButton setTitleColor:[LTTheme isDark] ? [LTTheme text] : [UIColor whiteColor]
-                            forState:UIControlStateNormal];
+    self.signInButton.backgroundColor = [LTTheme accent];
+    [self.signInButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
     self.signInButton.layer.borderWidth = 0;
     [self.scrollView addSubview:self.signInButton];
 
     self.guideButton = [self buttonWithTitle:@"How do I get my cookies?" action:@selector(guideTapped:)];
     [self.scrollView addSubview:self.guideButton];
 
-    // White reads against the dark button in both themes.
-    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
+    self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
     self.spinner.hidesWhenStopped = YES;
     [self.scrollView addSubview:self.spinner];
 
@@ -236,7 +225,7 @@
                 // the server returned no account for it. Say that, and point at
                 // the fuller paste, without claiming the value itself is wrong.
                 [strongSelf showMessage:@"No account came back"
-                                   body:[NSString stringWithFormat:@"YouTube Music returned no account for that paste, so nothing was changed.\n\nServer said: %@.\n\nA whole cookie line (SID=…; HSID=…; SAPISID=…) is the most reliable thing to paste: tap How do I get my cookies? and copy the Cookie header as shown in step 3.", checked]];
+                                   body:[NSString stringWithFormat:@"YouTube Music returned no account for that paste, so nothing was changed.\n\nServer said: %@.\n\nA whole cookie line (SID=…; HSID=…; SAPISID=…) is the most reliable thing to paste: tap How do I get my cookies? and copy the cookies as shown in step 4.", checked]];
                 return;
             }
             [strongSelf showMessage:@"No account came back"
@@ -250,8 +239,12 @@
 }
 
 - (void)showMessage:(NSString *)title body:(NSString *)body {
-    // A translucent in-app card instead of the system alert's opaque box.
-    [LTMessagePopup showInView:self.view title:title body:body];
+    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:title
+                                                    message:body
+                                                   delegate:nil
+                                          cancelButtonTitle:@"OK"
+                                          otherButtonTitles:nil];
+    [alert show];
 }
 
 @end

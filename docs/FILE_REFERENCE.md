@@ -27,9 +27,8 @@ The application delegate and the place where the app's root UI is assembled. The
 methods: `makeTabBarController` (builds the five-tab root — Home, Search, Library, Now Playing,
 Settings — each wrapped in a `UINavigationController`), `standardRootViewController` (wraps that tab
 controller in `LTSplitContainerViewController` on iPad), and `applyDisplayModeAnimated:` (re-applies
-the iPod-mode / one-handed-mode root). The implementation installs the `LTCrashReporter` handlers
-before `UIApplicationMain`, so faults during launch are written to `lt_crash.txt` and
-`lt_launch.log`, configures the `AVAudioSession`
+the iPod-mode / one-handed-mode root). The implementation installs an uncaught-exception handler
+that writes crash reports to `lt_crash.txt` in the temp directory, configures the `AVAudioSession`
 for background playback, registers `MPRemoteCommandCenter` handlers (play/pause/next/previous/
 position) so lock-screen and headphone controls work, and handles `remoteControlReceivedWithEvent:`. The
 15-second skip commands are deliberately never registered: enabling them with preferred intervals is
@@ -331,12 +330,6 @@ kbps bitrate for the settings counter, updates `MPNowPlayingInfoCenter` and artw
 interruptions/backgrounding with resume, tracks listened time for stats (`statsTick:`,
 `commitStatsDelta` with a periodic timer), posts `LTPlayerTrackDidChange`/`StateDidChange`/
 `QueueDidChange`/`DidFinishQueue` notifications, and stores volume in NSUserDefaults.
-
-Lock-screen artwork is built by `LTArtworkForImage`. `MPMediaItemArtwork` gained `-initWithImage:`
-only in iOS 10, so on iOS 6-9 it returns an `LTArtworkItem` instead — a subclass that overrides
-`-imageWithSize:`, the pre-iOS 10 route. Sending the modern initialiser on those systems is an
-unrecognized selector raised inside the artwork download completion, which used to take the app
-down as soon as a playing track's cover arrived.
 
 **Starting playback is verified, not assumed.** Every track — tapped on Home, in search, on an
 artist/album page, in a playlist, from the queue, or advanced to automatically — reaches audio

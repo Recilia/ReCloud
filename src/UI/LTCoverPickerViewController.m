@@ -258,12 +258,8 @@
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:albumList];
     BOOL dark = [LTTheme isDark];
     nav.navigationBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
-    if ([nav.navigationBar respondsToSelector:@selector(setTranslucent:)]) {
-        nav.navigationBar.translucent = NO;
-    }
-    if ([nav.navigationBar respondsToSelector:@selector(setBarTintColor:)]) {
-        nav.navigationBar.barTintColor = [LTTheme background];
-    }
+    nav.navigationBar.translucent = NO;
+    nav.navigationBar.barTintColor = [LTTheme background];
     nav.navigationBar.tintColor = dark ? [LTTheme text] : [LTTheme accent];
     nav.navigationBar.titleTextAttributes = @{UITextAttributeTextColor: [LTTheme text]};
     [viewController presentViewController:nav animated:YES completion:nil];

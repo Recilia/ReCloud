@@ -67,29 +67,19 @@
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tableView.backgroundColor = [LTTheme background];
-    [LTTheme styleTableView:self.tableView grouped:NO];
     self.tableView.tableHeaderView = [self buildBanner];
     [self.view addSubview:self.tableView];
 
     self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(24, 190, bounds.size.width - 48, 60)];
     self.emptyLabel.textAlignment = NSTextAlignmentCenter;
     self.emptyLabel.font = [UIFont systemFontOfSize:15];
-    self.emptyLabel.textColor = [LTTheme text];
+    self.emptyLabel.textColor = [LTTheme secondaryText];
     self.emptyLabel.numberOfLines = 0;
-    // A soft, see-through card instead of a flat opaque block. The fill is
-    // translucent so the page stays visible behind the message.
-    self.emptyLabel.backgroundColor = [LTTheme messageBackground];
-    self.emptyLabel.layer.cornerRadius = 12.0f;
-    self.emptyLabel.layer.borderWidth = 1.0f / [UIScreen mainScreen].scale;
-    self.emptyLabel.layer.borderColor = [LTTheme messageBorder].CGColor;
-    self.emptyLabel.clipsToBounds = YES;
     self.emptyLabel.hidden = YES;
     [self.view addSubview:self.emptyLabel];
-    [self.view bringSubviewToFront:self.emptyLabel];
 
     self.accountSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:
-                           [LTTheme isDark] ? UIActivityIndicatorViewStyleWhite
-                                            : UIActivityIndicatorViewStyleGray];
+                           UIActivityIndicatorViewStyleGray];
     self.accountSpinner.hidesWhenStopped = YES;
     self.accountSpinner.center = CGPointMake(bounds.size.width / 2.0f, 300.0f);
     self.accountSpinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin |
@@ -104,10 +94,10 @@
     CAGradientLayer *gradient = [CAGradientLayer layer];
     gradient.frame = banner.bounds;
     if ([LTTheme isDark]) {
-        // Uniform dark: no black-to-red wash, just the same surface as the
-        // rest of the page with a hairline underneath.
-        UIColor *surface = [LTTheme background];
-        gradient.colors = @[ (id)surface.CGColor, (id)surface.CGColor ];
+        gradient.colors = @[
+            (id)[UIColor colorWithRed:0.16f green:0.03f blue:0.03f alpha:1.0f].CGColor,
+            (id)[UIColor colorWithRed:0.42f green:0.08f blue:0.08f alpha:1.0f].CGColor,
+        ];
     } else {
         gradient.colors = @[
             (id)[UIColor colorWithWhite:0.97f alpha:1.0f].CGColor,
@@ -115,18 +105,11 @@
         ];
     }
     [banner.layer insertSublayer:gradient atIndex:0];
-    if ([LTTheme isDark]) {
-        UIView *hairline = [[UIView alloc] initWithFrame:CGRectMake(0, banner.bounds.size.height - 1.0f,
-                                                                    width, 1.0f / [UIScreen mainScreen].scale)];
-        hairline.backgroundColor = [LTTheme separator];
-        hairline.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
-        [banner addSubview:hairline];
-    }
 
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 20, width - 32, 30)];
     titleLabel.text = @"Welcome back.";
     titleLabel.font = [UIFont boldSystemFontOfSize:24];
-    titleLabel.textColor = [LTTheme text];
+    titleLabel.textColor = [LTTheme isDark] ? [UIColor whiteColor] : [LTTheme text];
     titleLabel.backgroundColor = [UIColor clearColor];
     self.bannerTitleLabel = titleLabel;
     [banner addSubview:titleLabel];
@@ -134,7 +117,8 @@
     UILabel *subtitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 54, width - 32, 16)];
     subtitleLabel.text = @"";
     subtitleLabel.font = [UIFont systemFontOfSize:13];
-    subtitleLabel.textColor = [LTTheme secondaryText];
+    subtitleLabel.textColor = [LTTheme isDark] ? [UIColor colorWithWhite:1.0f alpha:0.75f]
+                                               : [LTTheme secondaryText];
     subtitleLabel.backgroundColor = [UIColor clearColor];
     self.bannerSubtitleLabel = subtitleLabel;
     [banner addSubview:subtitleLabel];
@@ -183,22 +167,6 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
-- (void)viewDidLayoutSubviews {
-    [super viewDidLayoutSubviews];
-    // Keep the empty-state message directly under the banner and as wide as
-    // the current view, so rotation/split-view can never leave it clipped or
-    // sitting in the middle of content.
-    CGFloat bannerHeight = self.tableView.tableHeaderView
-        ? CGRectGetHeight(self.tableView.tableHeaderView.frame) : 0.0f;
-    CGFloat width = self.view.bounds.size.width;
-    // Centered, capped card width; the height leaves room for the two lines
-    // plus padding so the text never touches the rounded edges.
-    CGFloat panelWidth = MIN(width - 64.0f, 380.0f);
-    self.emptyLabel.frame = CGRectMake(floorf((width - panelWidth) / 2.0f),
-                                       bannerHeight + 48.0f, panelWidth, 92.0f);
-    [self.view bringSubviewToFront:self.emptyLabel];
-}
-
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     self.view.backgroundColor = [LTTheme background];
@@ -216,7 +184,6 @@
     if (self.refreshing) return;
     self.refreshing = YES;
     [self setRefreshItemBusy:YES];
-    [self updateEmptyState];
 
     [LTPersonalShelves invalidate];
     self.homeShelves = nil;
@@ -299,7 +266,6 @@
     }
     self.accountLoading = YES;
     [self.accountSpinner startAnimating];
-    [self updateEmptyState];
 
     LTYouTubeClient *client = [LTYouTubeClient sharedClient];
     __weak LTHomeViewController *weakSelf = self;
@@ -361,7 +327,6 @@
     NSArray *seeds = [LTPersonalShelves currentSeeds];
     self.radioSeeds = seeds;
     self.radioLoading = YES;
-    [self updateEmptyState];
 
     __weak LTHomeViewController *weakSelf = self;
     [LTPersonalShelves buildShelvesWithCompletion:^(NSArray *shelves, BOOL finished) {
@@ -410,30 +375,16 @@
     [self updateBannerText];
     [self rebuildSections];
     [self.tableView reloadData];
-    [self updateEmptyState];
-}
-
-// The empty state is based on the sections that were actually built, not on
-// any single list, so a playlist (or a recent track) can never leave the
-// "Nothing here yet" message on screen. It is also suppressed while a refresh
-// is running so the message cannot flash over content that is still loading.
-- (void)updateEmptyState {
-    // A refresh or a still-loading account batch must never surface the
-    // message over content that has not arrived yet.
-    BOOL loading = self.refreshing || self.radioLoading || self.accountLoading;
-    BOOL empty = (self.sections.count == 0) && !loading;
-    if (!empty) {
-        self.emptyLabel.hidden = YES;
-        return;
-    }
-
-    if ([[LTAuth sharedAuth] signedIn]) {
-        self.emptyLabel.text = @"Nothing here yet.\nPlay a song, or tap ↻ to fetch recommendations.";
+    if (self.sections.count == 0) {
+        if ([[LTAuth sharedAuth] signedIn]) {
+            self.emptyLabel.text = @"Nothing here yet.\nPlay a song, or tap ↻ to fetch recommendations.";
+        } else {
+            self.emptyLabel.text = @"Nothing here yet.\nPlay a song and create playlists to see them.";
+        }
+        self.emptyLabel.hidden = NO;
     } else {
-        self.emptyLabel.text = @"Nothing here yet.\nPlay a song and create playlists to see them.";
+        self.emptyLabel.hidden = YES;
     }
-    self.emptyLabel.hidden = NO;
-    [self.view bringSubviewToFront:self.emptyLabel];
 }
 
 - (void)storeDidChange:(NSNotification *)notification {
@@ -468,11 +419,6 @@
     if ([kind isEqualToString:@"recents"]) return @"Recently Played";
     if ([kind isEqualToString:@"playlists"]) return @"Your Playlists";
     return @"";
-}
-
-- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view
-       forSection:(NSInteger)section {
-    [LTTheme styleHeaderFooterView:view];
 }
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {

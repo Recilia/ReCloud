@@ -55,7 +55,7 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
         self.sidebarPlaylistsHeaderLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         self.sidebarPlaylistsHeaderLabel.text = @"PLAYLISTS";
         self.sidebarPlaylistsHeaderLabel.font = [UIFont boldSystemFontOfSize:11.0f];
-        self.sidebarPlaylistsHeaderLabel.textColor = [LTTheme playerSecondaryText];
+        self.sidebarPlaylistsHeaderLabel.textColor = [UIColor colorWithWhite:0.55f alpha:1.0f];
         [self.sidebarPlaylistsScrollView addSubview:self.sidebarPlaylistsHeaderLabel];
     }
 
@@ -195,22 +195,22 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
 #pragma mark - Sidebar
 
 - (UIColor *)accentColor {
-    return [LTTheme playerAccent];
+    return [LTTheme accent];
 }
 
 - (void)buildSidebar {
     self.sidebarView = [[UIView alloc] initWithFrame:CGRectZero];
-    self.sidebarView.backgroundColor = [LTTheme playerBackground];
+    self.sidebarView.backgroundColor = [UIColor colorWithWhite:0.09f alpha:1.0f];
     [self.view addSubview:self.sidebarView];
 
     self.sidebarSeparator = [CALayer layer];
-    self.sidebarSeparator.backgroundColor = [[LTTheme playerSecondaryText] colorWithAlphaComponent:0.16f].CGColor;
+    self.sidebarSeparator.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.12f].CGColor;
     [self.sidebarView.layer addSublayer:self.sidebarSeparator];
 
     self.sidebarTitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     self.sidebarTitleLabel.text = @"Re:Cloud";
     self.sidebarTitleLabel.font = [UIFont boldSystemFontOfSize:16];
-    self.sidebarTitleLabel.textColor = [LTTheme playerText];
+    self.sidebarTitleLabel.textColor = [UIColor colorWithWhite:0.85f alpha:1.0f];
     self.sidebarTitleLabel.backgroundColor = [UIColor clearColor];
     self.sidebarTitleLabel.textAlignment = NSTextAlignmentLeft;
     [self.sidebarView addSubview:self.sidebarTitleLabel];
@@ -257,10 +257,7 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
 
 - (UIFont *)niceSidebarFont {
     if ([UIFont respondsToSelector:@selector(systemFontOfSize:weight:)]) {
-        // UIFontWeightSemibold is an iOS 8.2 global; referencing it directly
-        // would be a strong dyld import and abort the launch on iOS 6. Its value
-        // is a fixed 0.3, so the number is inlined here instead.
-        return [UIFont systemFontOfSize:15.0f weight:(CGFloat)0.3];
+        return [UIFont systemFontOfSize:15.0f weight:UIFontWeightSemibold];
     }
     return [UIFont boldSystemFontOfSize:15.0f];
 }
@@ -272,23 +269,15 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
     button.titleLabel.font = [self niceSidebarFont];
     button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
 
-    UIColor *normalColor = [LTTheme playerText];
+    UIColor *normalColor = [UIColor colorWithWhite:0.9f alpha:1.0f];
     UIColor *selectedColor = [self accentColor];
 
     UIImage *normalIcon = [self sidebarIconImage:glyph tint:normalColor];
-    UIImage *selectedIcon = [self sidebarIconImage:glyph tint:selectedColor];
-    // -imageWithRenderingMode: and UIView -tintColor are iOS 7+. The sidebar
-    // icon is already drawn with the selected colour, so iOS 6 can use it
-    // directly instead of tinting a template image at runtime.
-    if ([selectedIcon respondsToSelector:@selector(imageWithRenderingMode:)]) {
-        selectedIcon = [selectedIcon imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    }
+    UIImage *templateIcon = [[self sidebarIconImage:glyph tint:selectedColor] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
     [button setImage:normalIcon forState:UIControlStateNormal];
-    [button setImage:selectedIcon forState:UIControlStateSelected];
-    if ([button respondsToSelector:@selector(setTintColor:)]) {
-        button.imageView.tintColor = selectedColor;
-        button.tintColor = selectedColor;
-    }
+    [button setImage:templateIcon forState:UIControlStateSelected];
+    button.imageView.tintColor = selectedColor;
+    button.tintColor = selectedColor;
 
     [button setTitle:title forState:UIControlStateNormal];
     [button setTitleColor:normalColor forState:UIControlStateNormal];
@@ -307,7 +296,7 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(220.0f, 46.0f), NO, 0.0);
     UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.0f, 0.0f, 220.0f, 46.0f)
                                                     cornerRadius:11.0f];
-    [[UIColor colorWithWhite:0.55f alpha:0.14f] setFill];
+    [[UIColor colorWithWhite:1.0f alpha:0.12f] setFill];
     [path fill];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();

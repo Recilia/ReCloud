@@ -92,7 +92,6 @@
         [self.segControl addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];
         self.segControl.frame = CGRectMake(8, 50, bounds.size.width - 16, 32);
         self.segControl.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
-        [self themeSegmentedControl];
         [self.view addSubview:self.segControl];
 
         tableY = 88;
@@ -106,7 +105,6 @@
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tableView.backgroundColor = [LTTheme background];
-    [LTTheme styleTableView:self.tableView grouped:NO];
     [self.view addSubview:self.tableView];
     // Hold a result row to open the song menu; a vertical drag still scrolls.
     if (![self isPlaylistsMode]) {
@@ -139,11 +137,7 @@
     if (searchMode) {
         UIFont *font = (width < 360.0f) ? [UIFont boldSystemFontOfSize:9]
                                         : [UIFont boldSystemFontOfSize:11];
-        BOOL ios7OrLater = [[UIDevice currentDevice].systemVersion doubleValue] >= 7.0;
-        UIColor *normalColor = ([LTTheme isDark] && !ios7OrLater) ? [UIColor blackColor]
-                                                                   : [LTTheme text];
-        [self.segControl setTitleTextAttributes:@{UITextAttributeFont: font,
-                                                  UITextAttributeTextColor: normalColor}
+        [self.segControl setTitleTextAttributes:@{UITextAttributeFont: font}
                                        forState:UIControlStateNormal];
         self.segControl.frame = CGRectMake(8, 50, width - 16, 32);
         self.searchBar.frame = CGRectMake(0, 0, width, 44);
@@ -184,33 +178,11 @@
     self.tableView.backgroundColor = [LTTheme background];
     self.emptyLabel.textColor = [LTTheme secondaryText];
     [self themeSearchBar];
-    [self themeSegmentedControl];
     [self.tableView reloadData];
 }
 
-// UISegmentedControl keeps its light labels in dark mode unless told
-// otherwise. iOS 6 renders the control itself light, so only its text is
-// changed there; iOS 7+ draws a transparent track that follows tintColor.
-- (void)themeSegmentedControl {
-    if (!self.segControl) return;
-    BOOL dark = [LTTheme isDark];
-    BOOL ios7OrLater = [[UIDevice currentDevice].systemVersion doubleValue] >= 7.0;
-    // The selected segment is filled with the tint, so on a neutral dark theme
-    // it must be a raised grey (not near-white) for white labels to stay legible.
-    self.segControl.tintColor = dark ? [LTTheme fill] : [LTTheme accent];
-    // iOS 6 still draws the control's light track, so dark text belongs on it
-    // even in dark mode. From iOS 7 the track is transparent and the labels
-    // must follow the palette.
-    UIColor *normalColor = (dark && !ios7OrLater) ? [UIColor blackColor] : [LTTheme text];
-    [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: normalColor}
-                                  forState:UIControlStateNormal];
-    [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: dark ? [LTTheme text] : [UIColor whiteColor]}
-                                  forState:UIControlStateSelected];
-}
-
 // The search bar is UIKit chrome, so it keeps its light bar unless told
-// otherwise. Black bar style on dark; the text field inside is themed too,
-// otherwise it stays a bright white pill in the middle of the dark screen.
+// otherwise. Black bar style on dark; the field inside stays system-drawn.
 - (void)themeSearchBar {
     if (!self.searchBar) return;
     BOOL dark = [LTTheme isDark];
@@ -219,22 +191,6 @@
         self.searchBar.barTintColor = dark ? [LTTheme background] : [UIColor whiteColor];
     }
     self.searchBar.tintColor = [LTTheme accent];
-
-    for (UIView *sub in self.searchBar.subviews) {
-        if (![sub isKindOfClass:[UITextField class]]) continue;
-        UITextField *field = (UITextField *)sub;
-        field.backgroundColor = dark ? [LTTheme fill] : [UIColor whiteColor];
-        field.textColor = [LTTheme text];
-        if ([field respondsToSelector:@selector(setKeyboardAppearance:)]) {
-            field.keyboardAppearance = dark ? UIKeyboardAppearanceDark : UIKeyboardAppearanceDefault;
-        }
-        NSString *placeholder = self.searchBar.placeholder;
-        if ([field respondsToSelector:@selector(setAttributedPlaceholder:)] && placeholder.length) {
-            field.attributedPlaceholder = [[NSAttributedString alloc]
-                                           initWithString:placeholder
-                                               attributes:@{NSForegroundColorAttributeName: [LTTheme secondaryText]}];
-        }
-    }
 }
 
 - (BOOL)isPlaylistsMode {
@@ -687,11 +643,6 @@
         if (section == 1) return @"YouTube";
     }
     return nil;
-}
-
-- (void)tableView:(UITableView *)tableView willDisplayHeaderView:(UIView *)view
-       forSection:(NSInteger)section {
-    [LTTheme styleHeaderFooterView:view];
 }
 
 - (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {

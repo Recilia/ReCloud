@@ -1,5 +1,4 @@
 #import "LTAuth.h"
-#import "LTHTTPCompat.h"
 #import <CommonCrypto/CommonDigest.h>
 
 NSString *const LTAuthDidChangeNotification = @"LTAuthDidChangeNotification";
@@ -33,15 +32,15 @@ static NSArray *LTAuthCookieWhitelist(void) {
     return names;
 }
 
-// One "<SCHEME> <time>_<digest>" pair. The digest is SHA-1 of
-// "<time> <SAPISID> <origin>", with SAPISID before the origin. The old
-// "<time> <origin> <SAPISID>" order is now treated as signed out by YouTube,
-// which made a perfectly valid pasted cookie report "no account".
-static NSString *LTAuthAuthorizationPair(NSString *scheme, NSString *sapisid,
-                                         NSString *origin, long long seconds) {
+// The SAPISIDHASH header for one cookie header and origin. Kept separate from
+// the stored credentials so a candidate cookie can be tested before it is
+// saved over a working sign-in.
+static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *origin) {
     if (!sapisid.length || !origin.length) return nil;
 
-    NSString *payload = [NSString stringWithFormat:@"%lld %@ %@", seconds, sapisid, origin];
+    NSTimeInterval interval = [[NSDate date] timeIntervalSince1970];
+    long long seconds = (long long)interval;
+    NSString *payload = [NSString stringWithFormat:@"%lld %@ %@", seconds, origin, sapisid];
 
     unsigned char digest[CC_SHA1_DIGEST_LENGTH];
     NSData *data = [payload dataUsingEncoding:NSUTF8StringEncoding];
@@ -51,77 +50,7 @@ static NSString *LTAuthAuthorizationPair(NSString *scheme, NSString *sapisid,
     for (NSUInteger i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
         [hex appendFormat:@"%02x", digest[i]];
     }
-    return [NSString stringWithFormat:@"%@ %lld_%@", scheme, seconds, hex];
-}
-
-// The Authorization header for one cookie header and origin. The current web
-// client sends SAPISIDHASH plus the 1P/3P variants, so do the same when those
-// cookies are present. Kept separate from the stored credentials so a candidate
-// cookie can be tested before it is saved over a working sign-in.
-static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *sapisid1,
-                                           NSString *sapisid3, NSString *origin) {
-    if (!origin.length) return nil;
-
-    long long seconds = (long long)[[NSDate date] timeIntervalSince1970];
-    NSMutableArray *pairs = [NSMutableArray array];
-    NSString *pair = LTAuthAuthorizationPair(@"SAPISIDHASH", sapisid, origin, seconds);
-    if (pair) [pairs addObject:pair];
-    pair = LTAuthAuthorizationPair(@"SAPISID1PHASH", sapisid1, origin, seconds);
-    if (pair) [pairs addObject:pair];
-    pair = LTAuthAuthorizationPair(@"SAPISID3PHASH", sapisid3, origin, seconds);
-    if (pair) [pairs addObject:pair];
-    return pairs.count ? [pairs componentsJoinedByString:@" "] : nil;
-}
-
-static NSString *LTAuthTrimmed(NSString *text) {
-    return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-}
-
-static BOOL LTAuthLooksLikeCookieName(NSString *name) {
-    if (!name.length || name.length > 64) return NO;
-    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:
-                               @"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-."];
-    NSCharacterSet *disallowed = [allowed invertedSet];
-    return [name rangeOfCharacterFromSet:disallowed].location == NSNotFound;
-}
-
-static NSString *LTAuthUnquotedValue(NSString *value) {
-    if (value.length >= 2) {
-        unichar first = [value characterAtIndex:0];
-        unichar last = [value characterAtIndex:(NSUInteger)(value.length - 1)];
-        if ((first == '"' && last == '"') || (first == '\'' && last == '\'')) {
-            return [value substringWithRange:NSMakeRange(1, (NSUInteger)(value.length - 2))];
-        }
-    }
-    return value;
-}
-
-// One pasted line, which may be a "name=value; name=value" header, a quoted
-// token, or one row of a browser's cookie table (Name<TAB>Value<TAB>Domain …).
-// Returns the cookie pairs that line contributes, or nil when it carries none.
-static NSString *LTAuthCookiePairsFromEntry(NSString *entry) {
-    NSArray *columns = [entry componentsSeparatedByString:@"\t"];
-    if (columns.count >= 2) {
-        NSString *name = LTAuthTrimmed([columns objectAtIndex:0]);
-        NSString *value = LTAuthTrimmed([columns objectAtIndex:1]);
-        // Chrome/Edge/Firefox copy the table header too ("Name  Value  Domain …").
-        if ([name caseInsensitiveCompare:@"Name"] == NSOrderedSame &&
-            [value caseInsensitiveCompare:@"Value"] == NSOrderedSame) {
-            return nil;
-        }
-        // A copied Network request-header row: "cookie<TAB>SID=…; HSID=…".
-        if ([name caseInsensitiveCompare:@"cookie"] == NSOrderedSame) {
-            return [value rangeOfString:@"="].location == NSNotFound ? nil : value;
-        }
-        if (LTAuthLooksLikeCookieName(name) && value.length) {
-            value = LTAuthUnquotedValue(value);
-            if (value.length) return [NSString stringWithFormat:@"%@=%@", name, value];
-        }
-        // Anything else in a table row (a notice, a URL, a header name) is not
-        // a cookie; fall through only when the row itself looks like pairs.
-    }
-    if ([entry rangeOfString:@"="].location != NSNotFound) return entry;
-    return nil;
+    return [NSString stringWithFormat:@"SAPISIDHASH %lld_%@", seconds, hex];
 }
 
 static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name) {
@@ -216,24 +145,19 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
 
     NSArray *lines = [text componentsSeparatedByCharactersInSet:
                       [NSCharacterSet newlineCharacterSet]];
-    NSMutableArray *parts = [NSMutableArray array];
-    for (NSString *line in lines) {
-        NSString *entry = [self cookieEntryFromPastedLine:line];
-        if (!entry.length) continue;
-        NSString *pairs = LTAuthCookiePairsFromEntry(entry);
-        if (pairs.length) [parts addObject:pairs];
-    }
-    if (parts.count) {
-        // Several request headers, cookie rows or cookies pasted together: keep
-        // every pair and join them into one Cookie: header.
-        text = [parts componentsJoinedByString:@"; "];
-    } else if (lines.count == 1) {
-        // No "name=value" at all: keep the single value for the bare-token
-        // handling below.
+    if (lines.count > 1) {
+        // Several requests headers / cookies pasted together: keep the pairs.
+        NSMutableArray *parts = [NSMutableArray array];
+        for (NSString *line in lines) {
+            NSString *entry = [self cookieEntryFromPastedLine:line];
+            if (!entry.length) continue;
+            if ([entry rangeOfString:@"="].location == NSNotFound) continue;
+            [parts addObject:entry];
+        }
+        if (parts.count) text = [parts componentsJoinedByString:@"; "];
+    } else {
         NSString *entry = [self cookieEntryFromPastedLine:text];
         if (entry.length) text = entry;
-    } else {
-        return nil;
     }
 
     text = [text stringByReplacingOccurrencesOfString:@"\t" withString:@" "];
@@ -266,22 +190,12 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
 }
 
 - (NSString *)cookieHeaderFromSharedStorage {
-    // NSHTTPCookieStorage (and NSHTTPCookie) moved from Foundation to CFNetwork
-    // with the iOS 7 SDK. Built against a newer SDK, a direct class reference is
-    // a strong dyld import bound to CFNetwork, so on iOS 6 — where the class is
-    // in Foundation — dyld aborts with "Symbol not found" before main() runs.
-    // Look the class up by name so the import never exists; iOS 6 has it.
-    Class storageClass = LTResolveNetworkClass(@"NSHTTPCookieStorage");
-    id storage = [(id)storageClass sharedHTTPCookieStorage];
-    if (![storage respondsToSelector:@selector(cookies)]) return nil;
-    NSArray *cookies = [storage cookies];
+    NSArray *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookies];
     NSMutableArray *pairs = [NSMutableArray array];
     for (NSHTTPCookie *cookie in cookies) {
-        NSString *name = cookie.name;
-        NSString *value = cookie.value;
-        if (![LTAuthCookieWhitelist() containsObject:name]) continue;
-        if (!name.length || !value.length) continue;
-        [pairs addObject:[NSString stringWithFormat:@"%@=%@", name, value]];
+        if (![LTAuthCookieWhitelist() containsObject:cookie.name]) continue;
+        if (!cookie.name.length || !cookie.value.length) continue;
+        [pairs addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
     }
     if (!pairs.count) return nil;
     // Sorted so the same cookie set always reads the same way; callers use
@@ -299,11 +213,7 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
 }
 
 - (NSString *)authorizationHeaderForOrigin:(NSString *)origin {
-    NSString *header = [self cookieHeader];
-    return LTAuthAuthorizationHeader([self sapisid],
-                                     LTAuthCookieValueForName(header, @"__Secure-1PAPISID"),
-                                     LTAuthCookieValueForName(header, @"__Secure-3PAPISID"),
-                                     origin);
+    return LTAuthAuthorizationHeader([self sapisid], origin);
 }
 
 - (NSString *)authorizationHeaderForCookieHeader:(NSString *)cookieHeader
@@ -313,10 +223,7 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
     NSString *sapisid = LTAuthCookieValueForName(cookieHeader, @"SAPISID");
     if (!sapisid.length) sapisid = LTAuthCookieValueForName(cookieHeader, @"__Secure-3PAPISID");
     if (!sapisid.length) sapisid = LTAuthCookieValueForName(cookieHeader, @"__Secure-1PAPISID");
-    return LTAuthAuthorizationHeader(sapisid,
-                                     LTAuthCookieValueForName(cookieHeader, @"__Secure-1PAPISID"),
-                                     LTAuthCookieValueForName(cookieHeader, @"__Secure-3PAPISID"),
-                                     origin);
+    return LTAuthAuthorizationHeader(sapisid, origin);
 }
 
 - (void)signOut {

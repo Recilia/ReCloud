@@ -46,7 +46,7 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
     _tableView.dataSource = self;
     _tableView.delegate = self;
     _tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    [LTTheme styleTableView:_tableView grouped:YES];
+    _tableView.backgroundColor = [LTTheme groupedBackground];
 
     CGFloat width = bounds.size.width;
     CGFloat margin = 12.0f;
@@ -64,16 +64,22 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
     for (NSInteger i = 0; i < 3; i++) {
         CGFloat x = margin + (CGFloat)i * (panelW + gap);
         UIView *card = [[UIView alloc] initWithFrame:CGRectMake(x, 8, panelW, 80)];
-        card.backgroundColor = [LTTheme fill];
+        card.backgroundColor = [LTTheme accent];
         card.layer.cornerRadius = 10.0f;
-        card.layer.borderWidth = 1.0f;
-        card.layer.borderColor = [LTTheme separator].CGColor;
         card.clipsToBounds = YES;
+
+        CAGradientLayer *gradient = [CAGradientLayer layer];
+        gradient.frame = card.bounds;
+        gradient.colors = @[
+            (id)[UIColor colorWithRed:0.75f green:0.10f blue:0.10f alpha:1.0f].CGColor,
+            (id)[UIColor colorWithRed:0.45f green:0.05f blue:0.05f alpha:1.0f].CGColor,
+        ];
+        [card.layer insertSublayer:gradient atIndex:0];
 
         UILabel *valueLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 10, panelW, 26)];
         valueLabel.textAlignment = NSTextAlignmentCenter;
         valueLabel.font = [UIFont boldSystemFontOfSize:20];
-        valueLabel.textColor = [LTTheme text];
+        valueLabel.textColor = [UIColor whiteColor];
         valueLabel.backgroundColor = [UIColor clearColor];
         valueLabel.minimumFontSize = 12;
         valueLabel.adjustsFontSizeToFitWidth = YES;
@@ -86,7 +92,7 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
         UILabel *captionLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 40, panelW, 16)];
         captionLabel.textAlignment = NSTextAlignmentCenter;
         captionLabel.font = [UIFont systemFontOfSize:11];
-        captionLabel.textColor = [LTTheme secondaryText];
+        captionLabel.textColor = [UIColor colorWithWhite:1.0f alpha:0.8f];
         captionLabel.backgroundColor = [UIColor clearColor];
         captionLabel.text = [titles objectAtIndex:(NSUInteger)i];
         [card addSubview:captionLabel];
@@ -105,7 +111,7 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     self.view.backgroundColor = [LTTheme groupedBackground];
-    [LTTheme styleTableView:_tableView grouped:YES];
+    _tableView.backgroundColor = [LTTheme groupedBackground];
     _headerView.backgroundColor = [LTTheme groupedBackground];
     [_tableView reloadData];
 }
@@ -170,7 +176,7 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
         button.tag = section;
         [button setTitle:@"See All" forState:UIControlStateNormal];
         button.titleLabel.font = [UIFont systemFontOfSize:13];
-        [button setTitleColor:[LTTheme accent]
+        [button setTitleColor:[UIColor colorWithRed:0.1f green:0.4f blue:0.85f alpha:1.0f]
                      forState:UIControlStateNormal];
         [button addTarget:self action:@selector(seeAllTapped:) forControlEvents:UIControlEventTouchUpInside];
         [view addSubview:button];

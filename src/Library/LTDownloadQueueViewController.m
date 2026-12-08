@@ -68,10 +68,10 @@
 
     self.clearButton = [UIButton buttonWithType:UIButtonTypeCustom];
     self.clearButton.frame = CGRectMake(self.view.bounds.size.width - 92, 32, 78, 24);
-    self.clearButton.backgroundColor = [LTTheme fill];
+    self.clearButton.backgroundColor = [UIColor colorWithRed:0.55 green:0.16 blue:0.16 alpha:1.0f];
     self.clearButton.layer.cornerRadius = 5.0f;
     [self.clearButton setTitle:@"Clear All" forState:UIControlStateNormal];
-    [self.clearButton setTitleColor:[LTTheme text] forState:UIControlStateNormal];
+    [self.clearButton setTitleColor:[UIColor colorWithRed:1.0f green:0.4f blue:0.4f alpha:1.0f] forState:UIControlStateNormal];
     self.clearButton.titleLabel.font = [UIFont systemFontOfSize:13];
     [self.clearButton addTarget:self action:@selector(clearTapped:) forControlEvents:UIControlEventTouchUpInside];
     [header addSubview:self.clearButton];
@@ -188,7 +188,7 @@
     UIButton *button = [UIButton buttonWithType:UIButtonTypeCustom];
     button.frame = CGRectMake(0, 0, 44, 32);
     [button setTitle:@"✕" forState:UIControlStateNormal];
-    [button setTitleColor:[LTTheme secondaryText] forState:UIControlStateNormal];
+    [button setTitleColor:[UIColor colorWithRed:1.0f green:0.4f blue:0.4f alpha:1.0f] forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:17];
     button.tag = row;
     [button addTarget:self action:@selector(removeTapped:) forControlEvents:UIControlEventTouchUpInside];

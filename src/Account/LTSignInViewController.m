@@ -4,7 +4,6 @@
 #import "LTYouTubeClient.h"
 #import "LTLog.h"
 #import "LTTheme.h"
-#import "LTHTTPCompat.h"
 #include <dlfcn.h>
 
 // Google's sign-in page in an in-app browser, offered on every device.
@@ -264,7 +263,7 @@ static id LTWKHTTPCookieStore(void) {
 }
 
 - (NSURLRequest *)loginRequest {
-    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:LTSignInWebURL]
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:LTSignInWebURL]
                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                       timeoutInterval:60.0];
     // Pretend to be a very old Android browser so Google serves its
@@ -362,14 +361,9 @@ static id LTWKHTTPCookieStore(void) {
     button.layer.cornerRadius = 8;
     button.layer.borderWidth = 1;
     button.layer.borderColor = [LTTheme separator].CGColor;
-    BOOL dark = [LTTheme isDark];
-    // The accent is neutral light grey in dark mode, so a filled accent button
-    // would disappear under light text. Use the raised surface with white/grey
-    // text instead; light mode uses the same uniform dark-grey accent.
-    button.backgroundColor = (accent && !dark) ? [LTTheme accent] : [LTTheme fill];
+    button.backgroundColor = accent ? [LTTheme accent] : [LTTheme fill];
     [button setTitle:title forState:UIControlStateNormal];
-    [button setTitleColor:((accent && !dark) ? [UIColor whiteColor] : [LTTheme text])
-                 forState:UIControlStateNormal];
+    [button setTitleColor:accent ? [UIColor whiteColor] : [LTTheme text] forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:15];
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;
@@ -513,26 +507,20 @@ static id LTWKHTTPCookieStore(void) {
     if (self.finished || !cookies.count) return;
     NSMutableArray *pairs = [NSMutableArray array];
     BOOL hasSapisid = NO;
-    // NSHTTPCookie is in Foundation on iOS 6 and in CFNetwork from the iOS 7 SDK
-    // on. A direct class reference compiles to a strong dyld import bound to
-    // CFNetwork, which iOS 6 cannot resolve before main(), so ask by name.
-    Class cookieClass = LTResolveNetworkClass(@"NSHTTPCookie");
     for (NSHTTPCookie *cookie in cookies) {
-        if (cookieClass && ![cookie isKindOfClass:cookieClass]) continue;
+        if (![cookie isKindOfClass:[NSHTTPCookie class]]) continue;
         NSString *domain = [cookie.domain lowercaseString];
         if ([domain rangeOfString:@"google"].location == NSNotFound &&
             [domain rangeOfString:@"youtube"].location == NSNotFound) {
             continue;
         }
-        NSString *name = cookie.name;
-        NSString *value = cookie.value;
-        if (!name.length || !value.length) continue;
-        if ([name isEqualToString:@"SAPISID"] ||
-            [name isEqualToString:@"__Secure-1PAPISID"] ||
-            [name isEqualToString:@"__Secure-3PAPISID"]) {
+        if (!cookie.name.length || !cookie.value.length) continue;
+        if ([cookie.name isEqualToString:@"SAPISID"] ||
+            [cookie.name isEqualToString:@"__Secure-1PAPISID"] ||
+            [cookie.name isEqualToString:@"__Secure-3PAPISID"]) {
             hasSapisid = YES;
         }
-        [pairs addObject:[NSString stringWithFormat:@"%@=%@", name, value]];
+        [pairs addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
     }
     if (!hasSapisid) return;
     // Checked, not stored: an expired session captured from the page must not

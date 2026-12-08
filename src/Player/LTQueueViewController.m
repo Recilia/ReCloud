@@ -24,11 +24,11 @@
         self.edgesForExtendedLayout = UIRectEdgeNone;
     }
     self.title = @"Queue";
-    self.view.backgroundColor = [LTTheme playerBackground];
+    self.view.backgroundColor = [UIColor colorWithWhite:0.15f alpha:1.0f];
 
     self.headerLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 8, self.view.bounds.size.width - 32, 24)];
     self.headerLabel.font = [UIFont boldSystemFontOfSize:15];
-    self.headerLabel.textColor = [LTTheme playerText];
+    self.headerLabel.textColor = [UIColor whiteColor];
     self.headerLabel.backgroundColor = [UIColor clearColor];
     [self.view addSubview:self.headerLabel];
 
@@ -189,11 +189,11 @@
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:CellId];
     if (!cell) {
         cell = [[LTSimpleCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:CellId];
-        cell.backgroundColor = [[LTTheme playerElevated] colorWithAlphaComponent:0.75f];
+        cell.backgroundColor = [UIColor colorWithWhite:0.15f alpha:0.6f];
         cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.textLabel.textColor = [LTTheme playerText];
+        cell.textLabel.textColor = [UIColor whiteColor];
         cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
-        cell.detailTextLabel.textColor = [LTTheme playerSecondaryText];
+        cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.8f alpha:1.0f];
         cell.showsReorderControl = YES;
     }
     LTPlayerController *controller = [LTPlayerController sharedController];
@@ -202,14 +202,14 @@
     if (idx == controller.currentIndex) {
         cell.imageView.image = [self scaledIcon:[LTGraphics glyphIcon:0xF04B
                                                                 size:20.0f
-                                                               color:[LTTheme playerAccent]]];
+                                                               color:[LTTheme accent]]];
         cell.imageView.contentMode = UIViewContentModeCenter;
         cell.textLabel.text = track.title;
-        cell.textLabel.textColor = [LTTheme playerAccent];
+        cell.textLabel.textColor = [LTTheme accent];
     } else {
         cell.imageView.image = nil;
         cell.textLabel.text = [NSString stringWithFormat:@"%d. %@", (int)idx + 1, track.title];
-        cell.textLabel.textColor = [LTTheme playerText];
+        cell.textLabel.textColor = [UIColor whiteColor];
     }
     NSMutableString *detail = [NSMutableString string];
     if (track.artist.length) [detail appendString:track.artist];

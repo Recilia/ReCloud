@@ -55,7 +55,6 @@
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tableView.backgroundColor = [LTTheme background];
-    [LTTheme styleTableView:self.tableView grouped:NO];
     if ([self.tableView respondsToSelector:@selector(setSeparatorInset:)]) {
         self.tableView.separatorInset = UIEdgeInsetsMake(0, 60, 0, 0);
     }
@@ -500,7 +499,7 @@
     badge.clipsToBounds = YES;
     UILabel *label = [[UILabel alloc] initWithFrame:badge.bounds];
     label.text = @"Queued";
-    label.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
+    label.textColor = [UIColor whiteColor];
     label.font = [UIFont systemFontOfSize:11];
     label.textAlignment = NSTextAlignmentCenter;
     [badge addSubview:label];

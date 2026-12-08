@@ -5,9 +5,9 @@
 //
 // A manual override stored in NSUserDefaults works on every iOS version;
 // "System" follows the OS on iOS 13+ and is light on older devices. NEW
-// INSTALLS DEFAULT TO LIGHT until a mode is explicitly chosen. Changing the
-// mode posts LTThemeModeDidChangeNotification so the app delegate can rebuild
-// the UI with the new palette.
+// INSTALLS DEFAULT TO DARK (YouTube-style black + red) until a mode is
+// explicitly chosen. Changing the mode posts LTThemeModeDidChangeNotification
+// so the app delegate can rebuild the UI with the new palette.
 //
 // The app ships against old SDKs (iOS 9.3 / 11.2), so it cannot use the iOS 13
 // dynamic system colors: the matching plain color is returned per call.
@@ -26,7 +26,7 @@ extern NSString * const LTThemeModeDidChangeNotification;
 + (NSString *)labelForMode:(LTThemeMode)mode;
 
 // Resolves the stored mode: Dark/Light are fixed; System follows the OS on
-// iOS 13+ and is light on older devices. Light is the default when the user
+// iOS 13+ and is light on older devices. Dark is the default when the user
 // has never picked a mode.
 + (BOOL)isDark;
 
@@ -38,25 +38,8 @@ extern NSString * const LTThemeModeDidChangeNotification;
 + (UIColor *)text;               // primary text
 + (UIColor *)secondaryText;      // captions, detail text
 + (UIColor *)separator;
-+ (UIColor *)accent;             // light: neutral dark grey; dark: grey (no red)
++ (UIColor *)accent;             // YouTube red; buttons, active tab, highlights
 + (UIColor *)tabIcon;            // unselected tab bar icons
-
-// Semi-transparent message panels (empty states, dialogs). Both return a
-// see-through fill plus a faint hairline border so a message never reads as
-// an opaque white/grey block over the page.
-+ (UIColor *)messageBackground;
-+ (UIColor *)messageBorder;
-
-// The media skin: the player, queue pane, popups and action sheets stay dark in
-// every theme, so they use their own fixed colours instead of the active
-// palette. Same navy family as the dark theme.
-+ (UIColor *)playerBackground;
-+ (UIColor *)playerElevated;
-+ (UIColor *)playerSurface;
-+ (UIColor *)playerPlaceholder;
-+ (UIColor *)playerText;
-+ (UIColor *)playerSecondaryText;
-+ (UIColor *)playerAccent;
 
 // Applies the active palette to a standard table cell: opaque background,
 // primary/detail label colors. Call it right after dequeue/creation; rows may
@@ -66,11 +49,5 @@ extern NSString * const LTThemeModeDidChangeNotification;
 
 // Same for a table view: background plus separator tint.
 + (void)styleTableView:(UITableView *)tableView grouped:(BOOL)grouped;
-
-// Grouped tables draw their own section headers/footers, and UIKit leaves the
-// text black there even on a dark background. Call this from
-// -tableView:willDisplayHeaderView:forSection: and
-// -tableView:willDisplayFooterView:forSection:.
-+ (void)styleHeaderFooterView:(UIView *)view;
 
 @end

@@ -60,7 +60,6 @@
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tableView.backgroundColor = [LTTheme background];
-    [LTTheme styleTableView:self.tableView grouped:NO];
     [self.view addSubview:self.tableView];
     __weak LTTrackListViewController *weakSelf = self;
     [self.tableView lt_addSongMenuWithViewController:self

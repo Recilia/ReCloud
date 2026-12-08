@@ -12,9 +12,9 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
 
 + (LTThemeMode)mode {
     NSNumber *saved = [[NSUserDefaults standardUserDefaults] objectForKey:kLTThemeMode];
-    if (!saved) return LTThemeModeLight; // light is the default
+    if (!saved) return LTThemeModeDark; // black + red dark is the default
     NSInteger mode = [saved integerValue];
-    if (mode < LTThemeModeSystem || mode > LTThemeModeDark) return LTThemeModeLight;
+    if (mode < LTThemeModeSystem || mode > LTThemeModeDark) return LTThemeModeDark;
     return (LTThemeMode)mode;
 }
 
@@ -62,24 +62,11 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
     return function(traits, selector) == LTUserInterfaceStyleDark;
 }
 
-#pragma mark - Dark palette
-
-// Dark is a cool, layered navy: an almost-black page, raised surfaces that step
-// up in three visible levels, near-white type and one blue accent. Nothing is
-// pure black or pure white, so artwork and hairline borders still read against
-// the background on a low-contrast legacy LCD.
-static UIColor *LTDarkPage(void)      { return [UIColor colorWithRed:0.039f green:0.047f blue:0.071f alpha:1.0f]; } // #0A0C12
-static UIColor *LTDarkRaised(void)    { return [UIColor colorWithRed:0.102f green:0.118f blue:0.157f alpha:1.0f]; } // #1A1E28
-static UIColor *LTDarkCard(void)      { return [UIColor colorWithRed:0.063f green:0.075f blue:0.102f alpha:1.0f]; } // #10131A
-static UIColor *LTDarkPlaceholder(void){ return [UIColor colorWithRed:0.133f green:0.153f blue:0.212f alpha:1.0f]; } // #222736
-static UIColor *LTDarkInk(void)       { return [UIColor colorWithRed:0.949f green:0.965f blue:0.984f alpha:1.0f]; } // #F2F6FB
-static UIColor *LTDarkMuted(void)     { return [UIColor colorWithRed:0.612f green:0.651f blue:0.733f alpha:1.0f]; } // #9CA6BB
-static UIColor *LTDarkLine(void)      { return [UIColor colorWithRed:0.118f green:0.141f blue:0.188f alpha:1.0f]; } // #1E2430
-static UIColor *LTDarkAccent(void)    { return [UIColor colorWithRed:0.431f green:0.659f blue:1.0f alpha:1.0f]; } // #6EA8FF
-static UIColor *LTDarkTabs(void)      { return [UIColor colorWithRed:0.420f green:0.463f blue:0.533f alpha:1.0f]; } // #6B7688
-
+// Dark: YouTube-style near-black surfaces. Light: clean white surfaces.
+// Both share the same red accent (slightly deeper on white for contrast).
 + (UIColor *)background {
-    return [self isDark] ? LTDarkPage() : [UIColor whiteColor];
+    return [self isDark] ? [UIColor colorWithRed:0.059f green:0.059f blue:0.059f alpha:1.0f]   // #0F0F0F
+                         : [UIColor whiteColor];
 }
 
 + (UIColor *)groupedBackground {
@@ -87,122 +74,56 @@ static UIColor *LTDarkTabs(void)      { return [UIColor colorWithRed:0.420f gree
 }
 
 + (UIColor *)cellBackground {
-    // One step above the page so rows and cards read as raised surfaces.
-    return [self isDark] ? LTDarkCard() : [UIColor whiteColor];
+    return [self isDark] ? [UIColor colorWithRed:0.11f green:0.11f blue:0.11f alpha:1.0f]      // #1C1C1C
+                         : [UIColor whiteColor];
 }
 
 + (UIColor *)fill {
-    return [self isDark] ? LTDarkRaised()
+    return [self isDark] ? [UIColor colorWithRed:0.15f green:0.15f blue:0.15f alpha:1.0f]      // #262626
                          : [UIColor colorWithWhite:0.95f alpha:1.0f];
 }
 
 + (UIColor *)placeholder {
-    return [self isDark] ? LTDarkPlaceholder()
+    return [self isDark] ? [UIColor colorWithRed:0.17f green:0.17f blue:0.17f alpha:1.0f]      // #2B2B2B
                          : [UIColor colorWithWhite:0.92f alpha:1.0f];
 }
 
 + (UIColor *)text {
-    return [self isDark] ? LTDarkInk()
+    return [self isDark] ? [UIColor colorWithRed:0.945f green:0.945f blue:0.945f alpha:1.0f]   // #F1F1F1
                          : [UIColor colorWithRed:0.075f green:0.075f blue:0.075f alpha:1.0f];  // #131313
 }
 
 + (UIColor *)secondaryText {
-    return [self isDark] ? LTDarkMuted()
+    return [self isDark] ? [UIColor colorWithWhite:0.92f alpha:0.6f]
                          : [UIColor colorWithWhite:0.24f alpha:0.6f];
 }
 
 + (UIColor *)separator {
-    return [self isDark] ? LTDarkLine()
+    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.16f]
                          : [UIColor colorWithWhite:0.24f alpha:0.29f];
 }
 
 + (UIColor *)accent {
-    // Light keeps the neutral dark-grey action colour; dark gets the blue
-    // accent so selected rows, toggles and bar buttons are recognisable.
-    return [self isDark] ? LTDarkAccent()
-                         : [UIColor colorWithWhite:0.16f alpha:1.0f];                          // #292929
+    return [self isDark] ? [UIColor colorWithRed:1.0f green:0.20f blue:0.20f alpha:1.0f]       // #FF3333
+                         : [UIColor colorWithRed:0.80f green:0.0f blue:0.0f alpha:1.0f];       // #CC0000
 }
 
 + (UIColor *)tabIcon {
-    return [self isDark] ? LTDarkTabs()
+    return [self isDark] ? [UIColor colorWithWhite:0.85f alpha:1.0f]
                          : [UIColor colorWithWhite:0.35f alpha:1.0f];
 }
-
-+ (UIColor *)messageBackground {
-    // See-through, so the page (or content scrolling underneath) stays faintly
-    // visible instead of a flat block sitting on top of it.
-    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.055f]
-                         : [UIColor colorWithWhite:0.0f alpha:0.055f];
-}
-
-+ (UIColor *)messageBorder {
-    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.12f]
-                         : [UIColor colorWithWhite:0.0f alpha:0.08f];
-}
-
-#pragma mark - Media skin (dark in every theme)
-
-// The player, the queue pane, the popups and the action sheets are a skin of
-// their own: they stay dark in light mode too. They use the same navy palette,
-// so a theme switch never makes them look like a different app.
-+ (UIColor *)playerBackground    { return LTDarkPage(); }
-+ (UIColor *)playerElevated      { return LTDarkCard(); }
-+ (UIColor *)playerSurface       { return LTDarkRaised(); }
-+ (UIColor *)playerPlaceholder   { return LTDarkPlaceholder(); }
-+ (UIColor *)playerText          { return LTDarkInk(); }
-+ (UIColor *)playerSecondaryText { return LTDarkMuted(); }
-+ (UIColor *)playerAccent        { return LTDarkAccent(); }
-
-#pragma mark - Styling helpers
 
 + (void)styleCell:(UITableViewCell *)cell {
     if (!cell) return;
     cell.backgroundColor = [self cellBackground];
     cell.textLabel.textColor = [self text];
     cell.detailTextLabel.textColor = [self secondaryText];
-    if ([self isDark]) {
-        // iOS 6 grouped cells paint their own white rounded background view
-        // over -backgroundColor. Clearing it is what actually lets the dark
-        // surface through; on iOS 7+ it is nil already. Light mode keeps the
-        // stock grouped-cell look.
-        cell.backgroundView = nil;
-        cell.contentView.backgroundColor = [UIColor clearColor];
-        cell.textLabel.backgroundColor = [UIColor clearColor];
-        cell.detailTextLabel.backgroundColor = [UIColor clearColor];
-        UIView *selected = [[UIView alloc] init];
-        selected.backgroundColor = [self fill];
-        cell.selectedBackgroundView = selected;
-    }
 }
 
 + (void)styleTableView:(UITableView *)tableView grouped:(BOOL)grouped {
     if (!tableView) return;
-    // On iOS 6 a grouped table still paints its pinstripe/texture background
-    // view over -backgroundColor, so clearing it is what actually lets the
-    // dark palette through. iOS 7+ has no such view and ignores the nil.
-    tableView.backgroundView = nil;
     tableView.backgroundColor = grouped ? [self groupedBackground] : [self background];
     tableView.separatorColor = [self separator];
-    tableView.indicatorStyle = [self isDark] ? UIScrollViewIndicatorStyleWhite
-                                             : UIScrollViewIndicatorStyleDefault;
-    if ([tableView respondsToSelector:@selector(setSectionIndexColor:)]) {
-        tableView.sectionIndexColor = [self secondaryText];
-    }
-}
-
-+ (void)styleHeaderFooterView:(UIView *)view {
-    if (!view) return;
-    view.backgroundColor = [UIColor clearColor];
-    if (![view isKindOfClass:[UITableViewHeaderFooterView class]]) return;
-
-    UITableViewHeaderFooterView *headerFooter = (UITableViewHeaderFooterView *)view;
-    headerFooter.contentView.backgroundColor = [UIColor clearColor];
-    headerFooter.textLabel.backgroundColor = [UIColor clearColor];
-    headerFooter.textLabel.textColor = [self secondaryText];
-    // iOS 6 draws an embossed shadow under grouped header text; on a dark
-    // background that reads as a smudge, so remove it.
-    headerFooter.textLabel.shadowColor = [UIColor clearColor];
-    headerFooter.textLabel.shadowOffset = CGSizeZero;
 }
 
 @end

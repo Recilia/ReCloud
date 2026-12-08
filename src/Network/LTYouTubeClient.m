@@ -2,7 +2,6 @@
 #import "LTPlaylistStore.h"
 #import "LTAuth.h"
 #import "LTLog.h"
-#import "LTHTTPCompat.h"
 #import <CommonCrypto/CommonDigest.h>
 
 NSString *const LTAPIKey = @"AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
@@ -142,9 +141,6 @@ static NSString *LTAccountMenuDetail(NSInteger statusCode, id json, NSString *bo
 @property (nonatomic, strong) NSMutableDictionary *channelAvatarCache;
 @property (nonatomic, strong) NSMutableDictionary *pendingChannelAvatars;
 @property (nonatomic, strong) NSMutableDictionary *pendingNameAvatars;
-// The visitor id YouTube hands out on the web home page. Kept in defaults so
-// the page is only fetched once per install.
-@property (nonatomic, copy) NSString *visitorData;
 @end
 
 #pragma mark - Disk artwork cache limits
@@ -209,66 +205,6 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     return [stem rangeOfCharacterFromSet:nonHex].location == NSNotFound;
 }
 
-// A ranged GET that is cancelled as soon as the status line arrives. It exists
-// so the probe sends exactly the request the player's download will send: some
-// clients accept a bounded range but refuse the open-ended one, and a probe
-// with friendlier headers proves nothing about the download that follows.
-@interface LTStreamProbe : NSObject
-@property (nonatomic, copy) void (^completion)(BOOL playable, NSString *reason);
-@property (nonatomic, strong) NSURLConnection *connection;
-- (void)startWithRequest:(NSURLRequest *)request;
-@end
-
-// Kept alive while running: NSURLConnection does not retain its delegate long
-// enough to promise a callback on every iOS version this app supports.
-static NSMutableSet *LTStreamProbes(void) {
-    static NSMutableSet *probes;
-    static dispatch_once_t once;
-    dispatch_once(&once, ^{ probes = [[NSMutableSet alloc] init]; });
-    return probes;
-}
-
-@implementation LTStreamProbe
-
-- (void)startWithRequest:(NSURLRequest *)request {
-    @synchronized(LTStreamProbes()) { [LTStreamProbes() addObject:self]; }
-    self.connection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:NO];
-    [self.connection scheduleInRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
-    [self.connection start];
-}
-
-- (void)finishPlayable:(BOOL)playable reason:(NSString *)reason {
-    void (^done)(BOOL, NSString *) = self.completion;
-    self.completion = nil;
-    @synchronized(LTStreamProbes()) { [LTStreamProbes() removeObject:self]; }
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (done) done(playable, reason);
-    });
-}
-
-- (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
-    NSInteger statusCode = LTHTTPStatusCode(response);
-    [connection cancel];
-    self.connection = nil;
-    if (statusCode == 200 || statusCode == 206) {
-        [self finishPlayable:YES reason:nil];
-    } else {
-        [self finishPlayable:NO reason:[NSString stringWithFormat:@"HTTP %ld", (long)statusCode]];
-    }
-}
-
-- (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
-    [connection cancel];
-    self.connection = nil;
-    [self finishPlayable:NO reason:error.localizedDescription ?: @"no response"];
-}
-
-- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
-    // The status line is the whole answer; the body is not wanted.
-}
-
-@end
-
 @implementation LTYouTubeClient
 
 + (instancetype)sharedClient {
@@ -322,7 +258,7 @@ static NSMutableSet *LTStreamProbes(void) {
     NSString *urlString = [NSString stringWithFormat:@"https://%@/youtubei/v1/%@?key=%@&prettyPrint=false",
                            host, path, LTAPIKey];
     NSURL *url = [NSURL URLWithString:urlString];
-    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:url
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setHTTPMethod:@"POST"];
@@ -352,7 +288,6 @@ static NSMutableSet *LTStreamProbes(void) {
         [request setValue:@"0" forHTTPHeaderField:@"X-Goog-AuthUser"];
     }
 
-    body = [self bodyByAddingVisitorData:body];
     NSError *serializeError = nil;
     NSData *payload = [NSJSONSerialization dataWithJSONObject:body options:0 error:&serializeError];
     if (!payload) {
@@ -366,9 +301,10 @@ static NSMutableSet *LTStreamProbes(void) {
     // caller already expected to run. Passing [NSOperationQueue mainQueue] here
     // put all of that on the main thread, so a large feed response stalled the
     // interface for tens of milliseconds on an iPhone 4S.
-    [LTConnectionClass() sendAsynchronousRequest:request queue:LTJSONParseQueue()
+    [NSURLConnection sendAsynchronousRequest:request queue:LTJSONParseQueue()
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        NSInteger statusCode = LTHTTPStatusCode(response);
+        NSInteger statusCode = [response isKindOfClass:[NSHTTPURLResponse class]]
+                             ? [(NSHTTPURLResponse *)response statusCode] : 0;
         NSString *bodyText = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
         NSError *error = connectionError;
         id obj = nil;
@@ -420,23 +356,6 @@ static NSMutableSet *LTStreamProbes(void) {
         @"osName": @"iPhone",
         @"osVersion": @"18.3.2.22D82",
         @"userAgent": @"com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
-    }];
-    return @{@"client": client};
-}
-
-// YouTube's producer client still hands back plain HTTPS audio/video URLs
-// (mp4a/H.264) instead of SABR-only data, and it does not require a PO token.
-// It is the only reliable direct-stream client left for this app.
-- (NSDictionary *)iosProducerContext {
-    NSMutableDictionary *client = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"clientName": @"IOS_PRODUCER",
-        @"clientVersion": @"0.147.945",
-        @"hl": @"en",
-        @"deviceMake": @"Apple",
-        @"deviceModel": @"iPhone16,2",
-        @"osName": @"iPhone",
-        @"osVersion": @"18.3.2.22D82",
-        @"userAgent": @"com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
     }];
     return @{@"client": client};
 }
@@ -1225,315 +1144,48 @@ static NSMutableSet *LTStreamProbes(void) {
 
 #pragma mark - Player
 
-// YouTube binds playback to the visitor id it hands out on the web home page.
-// ANDROID_VR and VISIONOS answer login-required with zero formats without it,
-// so it is fetched once and reused by every later request.
-static NSString * const kLTVisitorDataKey = @"LTVisitorData";
-
-- (NSString *)visitorData {
-    if (_visitorData.length) return _visitorData;
-    NSString *saved = [[NSUserDefaults standardUserDefaults] stringForKey:kLTVisitorDataKey];
-    if (saved.length) _visitorData = [saved copy];
-    return _visitorData;
-}
-
-// YouTube rotates the visitor id over time. A cached one that has been rotated
-// out still looks valid, so it has to be dropped before asking for a new one.
-- (void)clearVisitorData {
-    _visitorData = nil;
-    [[NSUserDefaults standardUserDefaults] removeObjectForKey:kLTVisitorDataKey];
-    [[NSUserDefaults standardUserDefaults] synchronize];
-}
-
-// The visitor id sits in the home page's ytcfg blob as a JSON string. It is
-// base64url and may arrive with \u003d standing in for the last "=".
-- (NSString *)visitorDataFromPageHTML:(NSString *)html {
-    if (!html.length) return nil;
-    NSRange marker = [html rangeOfString:@"\"visitorData\":\""];
-    if (marker.location == NSNotFound) return nil;
-    NSUInteger start = marker.location + marker.length;
-    if (start >= html.length) return nil;
-    NSRange close = [html rangeOfString:@"\"" options:NSLiteralSearch
-                                  range:NSMakeRange(start, html.length - start)];
-    if (close.location == NSNotFound) return nil;
-    NSString *value = [html substringWithRange:NSMakeRange(start, close.location - start)];
-    if (value.length < 8) return nil;
-    value = [value stringByReplacingOccurrencesOfString:@"\\u003d" withString:@"="];
-    value = [value stringByReplacingOccurrencesOfString:@"\\/" withString:@"/"];
-    return value;
-}
-
-- (void)ensureVisitorDataWithCompletion:(void (^)(void))completion {
-    if (self.visitorData.length) {
-        if (completion) completion();
-        return;
-    }
-    NSMutableURLRequest *request =
-        [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:@"https://www.youtube.com/"]
-                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                   timeoutInterval:15.0];
-    [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"en" forHTTPHeaderField:@"Accept-Language"];
-    __weak LTYouTubeClient *weakSelf = self;
-    [LTConnectionClass() sendAsynchronousRequest:request queue:LTJSONParseQueue()
-                               completionHandler:^(NSURLResponse *response, NSData *data, NSError *error) {
-        LTYouTubeClient *strongSelf = weakSelf;
-        NSString *html = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-        NSString *visitor = [strongSelf visitorDataFromPageHTML:html];
-        if (visitor.length) {
-            strongSelf.visitorData = visitor;
-            [[NSUserDefaults standardUserDefaults] setObject:visitor forKey:kLTVisitorDataKey];
-            [[NSUserDefaults standardUserDefaults] synchronize];
-            LTLog(@"STREAM visitorData acquired len=%d", (int)visitor.length);
-        } else {
-            // Playback still gets its chance: the IOS client answers without one.
-            LTLog(@"STREAM visitorData unavailable (http=%ld html=%d err=%@)",
-                  (long)LTHTTPStatusCode(response), (int)html.length, error ?: @"none");
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion();
-        });
-    }];
-}
-
-// Every InnerTube body carries the visitor id, whichever client it is for.
-- (NSDictionary *)bodyByAddingVisitorData:(NSDictionary *)body {
-    NSString *visitor = self.visitorData;
-    if (!visitor.length) return body;
-    id context = [body objectForKey:@"context"];
-    if (![context isKindOfClass:[NSDictionary class]]) return body;
-    id client = [context objectForKey:@"client"];
-    if (![client isKindOfClass:[NSDictionary class]]) return body;
-    if ([[client objectForKey:@"visitorData"] isKindOfClass:[NSString class]]) return body;
-
-    NSMutableDictionary *mutableClient = [client mutableCopy];
-    [mutableClient setObject:visitor forKey:@"visitorData"];
-    NSMutableDictionary *mutableContext = [context mutableCopy];
-    [mutableContext setObject:mutableClient forKey:@"client"];
-    NSMutableDictionary *mutableBody = [body mutableCopy];
-    [mutableBody setObject:mutableContext forKey:@"context"];
-    return mutableBody;
-}
-
-static NSString *LTClientNumericId(NSString *clientName) {
-    if ([clientName isEqualToString:@"ANDROID_VR"]) return @"28";
-    if ([clientName isEqualToString:@"IOS"]) return @"5";
-    if ([clientName isEqualToString:@"VISIONOS"]) return @"101";
-    if ([clientName isEqualToString:@"ANDROID"]) return @"3";
-    if ([clientName isEqualToString:@"IOS_PRODUCER"]) return @"92";
-    if ([clientName isEqualToString:@"WEB_REMIX"]) return @"67";
-    if ([clientName isEqualToString:@"WEB"]) return @"1";
-    return @"1";
-}
-
-// One-line excerpt of a non-JSON answer, for logs.
-static NSString *LTShortSnippet(NSString *text) {
-    if (!text.length) return @"empty";
-    NSString *flat = [text stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
-    flat = [flat stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
-    flat = [flat stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if (flat.length > 140) flat = [[flat substringToIndex:140] stringByAppendingString:@"…"];
-    return flat;
-}
-
-// A player response can name a URL that googlevideo then refuses with 403,
-// which reached the player as a bare NSURLErrorDomain 403 and stopped playback
-// even though the next client would have served the same video. One ranged
-// kilobyte proves the URL is really being served, so a client whose media is
-// blocked falls through instead of committing the download to a dead URL.
-- (void)probeStreamURL:(NSString *)urlString
-                 client:(NSString *)clientName
-              userAgent:(NSString *)userAgent
-             completion:(void (^)(BOOL playable, NSString *reason))completion {
-    (void)clientName;
-    NSMutableURLRequest *request =
-        [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
-                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                   timeoutInterval:20.0];
-    // Exactly what -downloadAndPlayURL sends: open-ended range, the minting
-    // client's user agent, no account cookies. A URL that only tolerates a
-    // small bounded range would pass a friendlier probe and then 403.
-    [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
-    [request setValue:(userAgent.length ? userAgent : LTBrowserUserAgent) forHTTPHeaderField:@"User-Agent"];
-    [request setHTTPShouldHandleCookies:NO];
-    LTStreamProbe *probe = [[LTStreamProbe alloc] init];
-    probe.completion = completion;
-    [probe startWithRequest:request];
-}
-
-// A player request as the client app itself would make it: matching
-// X-YouTube-Client-* and user agent, the visitor id header, no cookie. Account
-// cookies are rejected by the ANDROID/IOS/VR clients, and a guest session is
-// what makes them hand out direct stream URLs at all.
-- (void)postPlayerBody:(NSDictionary *)body
-            clientName:(NSString *)clientName
-         clientVersion:(NSString *)clientVersion
-             userAgent:(NSString *)userAgent
-            completion:(void (^)(id json, NSInteger statusCode, NSString *bodyText, NSError *error))completion {
-    NSDictionary *payloadBody = [self bodyByAddingVisitorData:body];
-    NSString *urlString = [NSString stringWithFormat:@"https://www.youtube.com/youtubei/v1/player?key=%@&prettyPrint=false",
-                           LTAPIKey];
-    NSMutableURLRequest *request =
-        [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
-                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                   timeoutInterval:30.0];
-    [request setHTTPMethod:@"POST"];
-    [request setValue:@"application/json" forHTTPHeaderField:@"Content-Type"];
-    [request setValue:userAgent.length ? userAgent : LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
-    [request setValue:@"https://www.youtube.com" forHTTPHeaderField:@"Origin"];
-    [request setValue:@"https://www.youtube.com/" forHTTPHeaderField:@"Referer"];
-    [request setValue:LTClientNumericId(clientName) forHTTPHeaderField:@"X-YouTube-Client-Name"];
-    if (clientVersion.length) [request setValue:clientVersion forHTTPHeaderField:@"X-YouTube-Client-Version"];
-    if (self.visitorData.length) [request setValue:self.visitorData forHTTPHeaderField:@"X-Goog-Visitor-Id"];
-
-    NSError *serializeError = nil;
-    NSData *payload = [NSJSONSerialization dataWithJSONObject:payloadBody options:0 error:&serializeError];
-    if (!payload) {
-        if (completion) completion(nil, 0, nil, serializeError);
-        return;
-    }
-    [request setHTTPBody:payload];
-
-    [LTConnectionClass() sendAsynchronousRequest:request queue:LTJSONParseQueue()
-                               completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        NSInteger statusCode = LTHTTPStatusCode(response);
-        NSString *bodyText = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
-        id obj = nil;
-        NSError *error = connectionError;
-        if (!error && data.length) {
-            NSError *parseError = nil;
-            obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:&parseError];
-            if (!obj) error = parseError;
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(obj, statusCode, bodyText, error);
-        });
-    }];
-}
-
-// Vision Pro client: direct HTTPS formats without a PO token, like ANDROID_VR.
-- (NSDictionary *)visionOSContext {
-    NSMutableDictionary *client = [NSMutableDictionary dictionaryWithDictionary:@{
-        @"clientName": @"VISIONOS",
-        @"clientVersion": @"1.02",
-        @"hl": @"en",
-        @"deviceMake": @"Apple",
-        @"deviceModel": @"RealityDevice17,1",
-        @"osName": @"visionOS",
-        @"osVersion": @"26.5.23O471",
-        @"userAgent": @"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
-    }];
-    return @{@"client": client};
-}
-
 - (void)streamURLForVideo:(NSString *)videoId
                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
     if (!videoId.length) {
         if (completion) completion(nil, NO, 0, [self errorWithCode:1 message:@"Missing video id"]);
         return;
     }
-    // Each client is pinned to a version YouTube currently accepts; a stale
-    // version is rejected before playability is checked at all, which is what
-    // used to surface here as a bare "Playback unavailable".
-    [self streamURLForVideo:videoId excludingClient:nil completion:completion];
-}
-
-// A URL the media server refuses means that client's formats are unusable for
-// this video, so the retry asks again while skipping the client that failed
-// instead of buying the same dead URL a second time.
-- (void)streamURLForVideo:(NSString *)videoId
-          excludingClient:(NSString *)excludedClient
-               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
-    if (!videoId.length) {
-        if (completion) completion(nil, NO, 0, [self errorWithCode:1 message:@"Missing video id"]);
-        return;
-    }
-    // Each client is pinned to a version YouTube currently accepts; a stale
-    // version is rejected before playability is checked at all, which is what
-    // used to surface here as a bare "Playback unavailable".
-    [self ensureVisitorDataWithCompletion:^{
-        // VISIONOS and IOS_PRODUCER are the clients whose media URLs still
-        // play without a PO token; IOS and ANDROID want one for GVS, and
-        // ANDROID_VR 1.65.10 403s every format without it, so those follow.
-        NSArray *allClients = @[
-            @{ @"name": @"VISIONOS",      @"context": [self visionOSContext] },
-            @{ @"name": @"IOS_PRODUCER",  @"context": [self iosProducerContext] },
-            @{ @"name": @"IOS",           @"context": [self iosContext] },
-            @{ @"name": @"ANDROID_VR",    @"context": [self androidVRContext] },
-            @{ @"name": @"ANDROID",       @"context": [self androidContext] },
-        ];
-        NSMutableArray *clients = [NSMutableArray array];
-        for (NSDictionary *candidate in allClients) {
-            if (excludedClient.length && [[candidate objectForKey:@"name"] isEqualToString:excludedClient]) continue;
-            [clients addObject:candidate];
-        }
-        if (!clients.count) clients = [NSMutableArray arrayWithArray:allClients];
-        [self tryStreamClients:clients index:0 videoId:videoId lastError:nil retryAllowed:YES completion:completion];
-    }];
-}
-
-- (void)tryStreamClients:(NSArray *)clients
-                   index:(NSUInteger)index
-                 videoId:(NSString *)videoId
-               lastError:(NSError *)lastError
-            retryAllowed:(BOOL)retryAllowed
-              completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
-    if (index >= clients.count) {
-        // Every client refusing is the symptom of a visitor id YouTube has
-        // since rotated. Drop it, fetch a fresh one and give the clients one
-        // more pass; only a real visitor id makes that retry worth the wait.
-        if (retryAllowed && self.visitorData.length) {
-            LTLog(@"STREAM all clients failed for %@, refreshing visitorData and retrying once", videoId);
-            [self clearVisitorData];
-            __weak LTYouTubeClient *weakRetrySelf = self;
-            [self ensureVisitorDataWithCompletion:^{
-                LTYouTubeClient *strongRetrySelf = weakRetrySelf;
-                if (!strongRetrySelf) return;
-                if (!strongRetrySelf.visitorData.length) {
-                    NSString *msg = [NSString stringWithFormat:@"All playback sources failed.\nLast error: %@",
-                                     lastError.localizedDescription ?: @"unknown"];
-                    if (completion) completion(nil, NO, 0, [strongRetrySelf errorWithCode:2 message:msg]);
-                    return;
-                }
-                [strongRetrySelf tryStreamClients:clients
-                                            index:0
-                                          videoId:videoId
-                                        lastError:lastError
-                                     retryAllowed:NO
-                                       completion:completion];
-            }];
-            return;
-        }
-        NSString *msg = [NSString stringWithFormat:@"All playback sources failed.\nLast error: %@",
-                         lastError.localizedDescription ?: @"unknown"];
-        if (completion) completion(nil, NO, 0, [self errorWithCode:2 message:msg]);
-        return;
-    }
-
-    NSDictionary *client = [clients objectAtIndex:index];
-    NSString *clientName = [client objectForKey:@"name"];
-    NSDictionary *context = [client objectForKey:@"context"];
-    LTLog(@"STREAM trying %@ for %@", clientName, videoId);
-
     __weak LTYouTubeClient *weakSelf = self;
-    [self fetchStreamURLWithContext:context
-                         clientName:clientName
+    // ANDROID first: it is the only client whose stream URLs googlevideo
+    // still accepts (ANDROID_VR URLs now 403 from PO-token enforcement, and
+    // IOS only returns URL-less SABR formats). VR stays as a later fallback.
+    [self fetchStreamURLWithContext:[self androidContext]
+                         clientName:@"ANDROID"
                             videoId:videoId
-                         completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *error) {
-        LTYouTubeClient *strongSelf = weakSelf;
-        if (!strongSelf) return;
+                         completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *androidError) {
         if (streamURL.length) {
             if (completion) completion(streamURL, muxed, kbps, nil);
             return;
         }
-        LTLog(@"STREAM %@ failed for %@: %@", clientName, videoId,
-              error.localizedDescription ?: @"no stream");
-        [strongSelf tryStreamClients:clients
-                               index:index + 1
-                             videoId:videoId
-                           lastError:error ?: lastError
-                        retryAllowed:retryAllowed
-                          completion:completion];
+        LTLog(@"STREAM falling back to ANDROID_VR client for %@", videoId);
+        [weakSelf fetchStreamURLWithContext:[weakSelf androidVRContext]
+                                 clientName:@"ANDROID_VR"
+                                    videoId:videoId
+                                 completion:^(NSString *vrURL, BOOL vrMuxed, NSInteger vrKbps, NSError *vrError) {
+            if (vrURL.length) {
+                if (completion) completion(vrURL, vrMuxed, vrKbps, nil);
+                return;
+            }
+            LTLog(@"STREAM falling back to IOS client for %@", videoId);
+            [weakSelf fetchStreamURLWithContext:[weakSelf iosContext]
+                                     clientName:@"IOS"
+                                        videoId:videoId
+                                     completion:^(NSString *iosURL, BOOL iosMuxed, NSInteger iosKbps, NSError *iosError) {
+                if (iosURL.length) {
+                    if (completion) completion(iosURL, iosMuxed, iosKbps, nil);
+                    return;
+                }
+                NSError *last = iosError ?: vrError ?: androidError;
+                NSString *msg = [NSString stringWithFormat:@"All playback sources failed.\nLast error: %@",
+                                 last.localizedDescription ?: @"unknown"];
+                if (completion) completion(nil, NO, 0, [weakSelf errorWithCode:2 message:msg]);
+            }];
+        }];
     }];
 }
 
@@ -1551,95 +1203,53 @@ static NSString *LTShortSnippet(NSString *text) {
         @"racyCheckOk": @YES,
         @"contentCheckOk": @YES,
     };
-    NSString *version = LTPath(context, @"client", @"clientVersion", nil);
-    NSString *agent = LTPath(context, @"client", @"userAgent", nil);
-    if (![agent isKindOfClass:[NSString class]]) agent = nil;
-
-    [self postPlayerBody:body
-              clientName:clientName
-           clientVersion:version
-               userAgent:agent
-              completion:^(id json, NSInteger statusCode, NSString *bodyText, NSError *error) {
-        if (error || ![json isKindOfClass:[NSDictionary class]]) {
-            NSString *reason = error.localizedDescription;
-            if (!reason.length) {
-                reason = [NSString stringWithFormat:@"HTTP %ld: %@", (long)statusCode, LTShortSnippet(bodyText)];
-            }
-            NSLog(@"LTYouTubeClient: player request failed for videoId=%@ client=%@: %@",
-                  videoId, clientName, reason);
-            LTLog(@"PLAYER http=%ld client=%@ videoId=%@ error=%@", (long)statusCode, clientName, videoId, reason);
-            if (completion) completion(nil, NO, 0, [self errorWithCode:2 message:reason]);
+    [self postToHost:@"www.youtube.com" path:@"player" body:body completion:^(id json, NSError *error) {
+        if (error || !json) {
+            if (completion) completion(nil, NO, 0, error);
             return;
         }
-
         NSDictionary *playability = [json objectForKey:@"playabilityStatus"];
         NSString *status = [playability objectForKey:@"status"];
-        if (![status isKindOfClass:[NSString class]] || ![status isEqualToString:@"OK"]) {
-            // A rejected client answers with an {"error": ...} body and no
-            // playabilityStatus at all, so both shapes are reported.
+        if (![status isEqualToString:@"OK"]) {
             NSString *reason = [playability objectForKey:@"reason"];
-            if (![reason isKindOfClass:[NSString class]] || !reason.length) {
-                reason = LTPath(json, @"error", @"message", nil);
-            }
-            if (![reason isKindOfClass:[NSString class]] || !reason.length) {
-                reason = LTPath(json, @"error", @"status", nil);
-            }
-            if (![reason isKindOfClass:[NSString class]] || !reason.length) {
-                reason = status.length
-                    ? [NSString stringWithFormat:@"Player status %@", status]
-                    : [NSString stringWithFormat:@"HTTP %ld without playability data", (long)statusCode];
-            }
-            NSLog(@"LTYouTubeClient: player status=%@ reason=%@ for videoId=%@ client=%@ http=%ld",
-                  status, reason, videoId, clientName, (long)statusCode);
-            LTLog(@"PLAYER status=%@ reason=%@ videoId=%@ client=%@ http=%ld",
-                  status ?: @"none", reason, videoId, clientName, (long)statusCode);
+            if (!reason.length) reason = @"Playback unavailable";
+            NSLog(@"LTYouTubeClient: player status=%@ reason=%@ for videoId=%@ client=%@", status, reason, videoId, clientName);
+            LTLog(@"PLAYER status=%@ reason=%@ videoId=%@ client=%@", status, reason, videoId, clientName);
             if (completion) completion(nil, NO, 0, [self errorWithCode:2 message:reason]);
             return;
         }
-
         NSDictionary *sd = [json objectForKey:@"streamingData"];
         NSDictionary *best = nil;
+        NSArray *orders = @[
+            @[@141, @140, @139],
+            @[@140, @141, @139],
+            @[@139, @140, @141],
+        ];
+        NSInteger quality = 0;
         NSArray *adaptive = [sd objectForKey:@"adaptiveFormats"];
         if ([adaptive isKindOfClass:[NSArray class]]) {
-            NSArray *order = @[@141, @140, @139];
+            NSArray *order = [orders objectAtIndex:(NSUInteger)quality];
             for (NSNumber *itagNum in order) {
                 for (NSDictionary *f in adaptive) {
-                    if (![f isKindOfClass:[NSDictionary class]]) continue;
-                    if ([[f objectForKey:@"itag"] intValue] == [itagNum intValue] &&
-                        [[f objectForKey:@"url"] length]) {
+                    if ([[f objectForKey:@"itag"] intValue] == [itagNum intValue] && [[f objectForKey:@"url"] length]) {
                         best = f;
                         break;
                     }
                 }
                 if (best) break;
             }
-            if (!best) {
-                // Itags move when YouTube re-encodes; any audio track with a
-                // direct URL still plays.
-                for (NSDictionary *f in adaptive) {
-                    if (![f isKindOfClass:[NSDictionary class]]) continue;
-                    NSString *mime = [f objectForKey:@"mimeType"];
-                    if ([[f objectForKey:@"url"] length] && [mime isKindOfClass:[NSString class]] &&
-                        [mime hasPrefix:@"audio/"]) {
-                        best = f;
-                        break;
-                    }
-                }
-            }
         }
         if (!best) {
             NSArray *progressive = [sd objectForKey:@"formats"];
             if ([progressive isKindOfClass:[NSArray class]]) {
                 for (NSDictionary *f in progressive) {
-                    if (![f isKindOfClass:[NSDictionary class]]) continue;
-                    if ([[f objectForKey:@"url"] length]) {
+                    if ([[f objectForKey:@"itag"] intValue] == 18 && [[f objectForKey:@"url"] length]) {
                         best = f;
                         break;
                     }
                 }
             }
         }
-
         NSString *url = [best objectForKey:@"url"];
         if (best && url.length) {
             NSInteger kbps = [self audioBitrateKbpsForItag:[[best objectForKey:@"itag"] intValue]];
@@ -1655,35 +1265,12 @@ static NSString *LTShortSnippet(NSString *text) {
                 @"audioSampleRate": [best objectForKey:@"audioSampleRate"] ?: @"",
                 @"muxed": @(muxed),
             };
-            NSInteger itag = [[best objectForKey:@"itag"] intValue];
-            [self probeStreamURL:url client:clientName userAgent:agent completion:^(BOOL playable, NSString *reason) {
-                if (!playable) {
-                    NSLog(@"LTYouTubeClient: %@ handed back a stream URL it refuses (%@) for videoId=%@",
-                          clientName, reason, videoId);
-                    LTLog(@"PLAYER media refused client=%@ itag=%d reason=%@ videoId=%@",
-                          clientName, (int)itag, reason ?: @"no response", videoId);
-                    if (completion) {
-                        completion(nil, NO, 0, [self errorWithCode:4
-                                                           message:[NSString stringWithFormat:@"%@ refused the stream (%@)",
-                                                                    clientName, reason ?: @"no response"]]);
-                    }
-                    return;
-                }
-                self.lastStreamUserAgent = agent;
-                self.lastStreamClientName = clientName;
-                LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@",
-                      clientName, (int)itag, (int)kbps, muxed, videoId, hasN, url);
-                if (completion) completion(url, muxed, kbps, nil);
-            }];
-            return;
+            LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@", clientName, [[best objectForKey:@"itag"] intValue], (int)kbps, muxed, videoId, hasN, url);
+            if (completion) completion(url, muxed, kbps, nil);
+        } else {
+            NSLog(@"LTYouTubeClient: no playable stream found for videoId=%@", videoId);
+            if (completion) completion(nil, NO, 0, [self errorWithCode:3 message:@"No playable stream found"]);
         }
-
-        NSString *sabr = [sd objectForKey:@"serverAbrStreamingUrl"];
-        NSString *reason = sabr.length ? @"SABR-only response (no direct stream URL)"
-                                       : @"No playable stream found";
-        NSLog(@"LTYouTubeClient: %@ for videoId=%@ client=%@", reason, videoId, clientName);
-        LTLog(@"PLAYER %@ videoId=%@ client=%@", reason, videoId, clientName);
-        if (completion) completion(nil, NO, 0, [self errorWithCode:3 message:reason]);
     }];
 }
 
@@ -1806,11 +1393,11 @@ static NSString *LTShortSnippet(NSString *text) {
 - (void)loadCaptionTracksFromWatchPage:(NSString *)videoId
                              completion:(void (^)(NSString *captionURL, NSError *error))completion {
     NSString *urlString = [NSString stringWithFormat:@"https://www.youtube.com/watch?v=%@", videoId];
-    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
-    [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         if (connectionError || !data.length) {
             LTLog(@"LYRICS watch page fetch error videoId=%@ err=%@", videoId, connectionError ?: @"no-data");
@@ -1929,11 +1516,11 @@ static NSString *LTShortSnippet(NSString *text) {
     if ([urlString rangeOfString:@"fmt="].location == NSNotFound) {
         requestURL = [urlString stringByAppendingString:[NSString stringWithFormat:@"%@fmt=1", connector]];
     }
-    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:requestURL]
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:requestURL]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
-    [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         if (connectionError) {
             if (completion) completion(nil, connectionError);
@@ -2416,7 +2003,7 @@ static UIImage *LTTrimmedArtworkImage(UIImage *image, BOOL allowCenterCrop) {
                diskPath:(NSString *)diskPath
               cacheKey:(NSString *)cacheKey
              completion:(void (^)(UIImage *image))completion {
-    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
                                                             cachePolicy:NSURLRequestReturnCacheDataElseLoad
                                                         timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
@@ -2457,20 +2044,15 @@ static UIImage *LTTrimmedArtworkImage(UIImage *image, BOOL allowCenterCrop) {
         });
     };
 
-    // Use NSURLSession on iOS 7+ (NSURLConnection is deprecated and silently fails on iOS 10+).
-    // The class is resolved by name so it stays an optional (weak) dependency:
-    // a direct [NSURLSession ...] reference is a strong dyld import that aborts
-    // the launch on iOS 6 before this branch can run.
-    Class sessionClass = NSClassFromString(@"NSURLSession");
-    if (sessionClass) {
-        id session = [sessionClass sharedSession];
-        NSURLSessionDataTask *task = [session dataTaskWithRequest:request
+    // Use NSURLSession on iOS 7+ (NSURLConnection is deprecated and silently fails on iOS 10+)
+    if (NSClassFromString(@"NSURLSession")) {
+        NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
             completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
                 handleResponse(data, error);
             }];
         [task resume];
     } else {
-        [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+        [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                                completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
             handleResponse(data, connectionError);
         }];

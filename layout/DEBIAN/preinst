@@ -1,9 +1,5 @@
 #!/bin/sh
 # Stop the running app before its bundle is replaced. iOS otherwise keeps the
 # old executable mapped and tapping the icon resumes the old 4.x process.
-command -v killall >/dev/null 2>&1 && killall -9 ReCloud >/dev/null 2>&1
 command -v killall >/dev/null 2>&1 && killall -9 ReinMusic >/dev/null 2>&1
-# The app was called ReinMusic before 5.2.6, so an upgrade leaves the old
-# bundle behind and SpringBoard would show two identical icons.
-[ -d /Applications/ReinMusic.app ] && rm -rf /Applications/ReinMusic.app
 exit 0
