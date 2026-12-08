@@ -6,6 +6,10 @@
 // file for every line.
 void LTLogAppend(NSString *message);
 
+// The last few log lines, for putting on screen when something fails and no
+// log can be pulled off the device.
+NSString *LTLogRecentLines(NSUInteger maxLines);
+
 static inline void LTLog(NSString *format, ...) {
     va_list args;
     va_start(args, format);

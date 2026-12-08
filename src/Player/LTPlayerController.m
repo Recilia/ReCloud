@@ -68,6 +68,9 @@ static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
 @property (nonatomic, strong) NSURLConnection *streamConnection;
 @property (nonatomic, strong) NSMutableData *streamData;
 @property (nonatomic, copy) NSString *streamVideoId;
+// Client whose URL the media server just refused; the track retry asks for a
+// URL from another one instead of repeating the same refusal.
+@property (nonatomic, copy) NSString *excludedStreamClient;
 @property (nonatomic, assign) NSInteger streamHTTPStatus;
 @property (nonatomic, assign) NSInteger audioBitrateKbps;
 @property (nonatomic, strong) NSTimer *statsTimer;
@@ -785,6 +788,11 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
 
     // Set before the local-file branch too: recovery compares failure reports
     // against this, and a stale id used to short-circuit them into silence.
+    // A new track starts from the full client list; a retry of the same track
+    // keeps skipping the client whose URL was refused.
+    if (![self.pendingVideoId isEqualToString:track.videoId]) {
+        self.excludedStreamClient = nil;
+    }
     self.pendingVideoId = track.videoId;
 
     NSString *localPath = [[LTPlaylistStore sharedStore] existingLocalFilePathForVideoId:track.videoId];
@@ -800,7 +808,9 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     LTLog(@"LOAD videoId=%@ title=%@", track.videoId, track.title);
     NSUInteger generation = self.loadGeneration;
     __weak LTPlayerController *weakSelf = self;
-    [[LTYouTubeClient sharedClient] streamURLForVideo:track.videoId completion:^(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error) {
+    [[LTYouTubeClient sharedClient] streamURLForVideo:track.videoId
+                                      excludingClient:self.excludedStreamClient
+                                           completion:^(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error) {
         LTPlayerController *strongSelf = weakSelf;
         if (!strongSelf) return;
         if (strongSelf.loadGeneration != generation) return; // a newer track was chosen
@@ -814,6 +824,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
         strongSelf.pendingMuxed = muxedStream;
         strongSelf.audioBitrateKbps = audioBitrateKbps;
         [[LTPlaylistStore sharedStore] recordBitrateKbps:audioBitrateKbps forVideoId:track.videoId];
+        strongSelf.excludedStreamClient = nil;
         LTLog(@"FETCH_OK downloading stream for %@ muxed=%d", track.videoId, muxedStream);
         [strongSelf downloadAndPlayURL:streamURL videoId:track.videoId];
     }];
@@ -950,6 +961,16 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
         NSError *shown = error ?: [NSError errorWithDomain:NSURLErrorDomain
                                                       code:NSURLErrorNotConnectedToInternet
                                                   userInfo:@{NSLocalizedDescriptionKey: @"Playback keeps failing. Check the connection."}];
+        // Name the source that was in use, so a screenshot of this alert says
+        // which client the media request came from.
+        NSString *streamClient = [[LTYouTubeClient sharedClient] lastStreamClientName];
+        if (streamClient.length) {
+            NSString *detail = [NSString stringWithFormat:@"%@\n(last stream source: %@)",
+                                [shown localizedDescription] ?: @"unknown", streamClient];
+            shown = [NSError errorWithDomain:[shown domain]
+                                        code:[shown code]
+                                    userInfo:@{NSLocalizedDescriptionKey: detail}];
+        }
         [self showError:shown];
         return;
     }
@@ -1043,7 +1064,9 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
     if ([http statusCode] >= 400) {
         // An expired stream URL answers 403/404 immediately; retry with a fresh
         // URL instead of waiting for a body that will never arrive.
-        LTLog(@"DL_HTTP_ERROR status=%d — recovering", (int)[http statusCode]);
+        LTLog(@"DL_HTTP_ERROR status=%d client=%@ — recovering",
+              (int)[http statusCode], [[LTYouTubeClient sharedClient] lastStreamClientName] ?: @"?");
+        self.excludedStreamClient = [[LTYouTubeClient sharedClient] lastStreamClientName];
         self.streamConnection = nil;
         [connection cancel];
         [self stopStreamWatchdog];
@@ -1377,8 +1400,19 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
 
 - (void)showError:(NSError *)error {
     dispatch_async(dispatch_get_main_queue(), ^{
+        // The version and the tail of the playback log ride along with the
+        // alert: a screenshot of it is the only diagnostics a non-jailbroken
+        // install can hand back.
+        NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
+        NSString *recent = LTLogRecentLines(6);
+        NSString *body = [error localizedDescription] ?: @"unknown";
+        NSString *message = [NSString stringWithFormat:@"%@\n\nv%@ @ %@\n%@",
+                             body,
+                             version,
+                             [[UIDevice currentDevice] systemVersion] ?: @"?",
+                             recent.length ? recent : @"(no log)"];
         UIAlertView *alert = [[UIAlertView alloc] initWithTitle:@"Playback Failed"
-                                                        message:[error localizedDescription]
+                                                        message:message
                                                        delegate:nil
                                               cancelButtonTitle:@"OK"
                                               otherButtonTitles:nil];

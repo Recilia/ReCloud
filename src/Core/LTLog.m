@@ -12,6 +12,35 @@ static NSFileHandle *LTLogHandle = nil;
 static unsigned long long LTLogBytesWritten = 0;
 static NSLock *LTLogLock = nil;
 
+NSString *LTLogRecentLines(NSUInteger maxLines) {
+    NSString *path = [LTTempDirectory() stringByAppendingPathComponent:@"reinmusic.log"];
+    NSFileHandle *handle = [NSFileHandle fileHandleForReadingAtPath:path];
+    if (!handle) return @"";
+    NSString *text = @"";
+    @try {
+        unsigned long long size = [handle seekToEndOfFile];
+        unsigned long long window = 2048;
+        unsigned long long start = (size > window) ? size - window : 0;
+        [handle seekToFileOffset:start];
+        NSData *tail = [handle readDataToEndOfFile];
+        text = [[NSString alloc] initWithData:tail encoding:NSUTF8StringEncoding] ?: @"";
+    } @catch (NSException *exception) {
+        text = @"";
+    }
+    [handle closeFile];
+
+    NSArray *lines = [text componentsSeparatedByString:@"\n"];
+    NSMutableArray *kept = [NSMutableArray array];
+    for (NSString *line in lines) {
+        if (!line.length) continue;
+        [kept addObject:line];
+    }
+    // The first line of the window is usually cut in half; drop it.
+    if (kept.count > 1) [kept removeObjectAtIndex:0];
+    while (kept.count > maxLines) [kept removeObjectAtIndex:0];
+    return [kept componentsJoinedByString:@"\n"];
+}
+
 void LTLogAppend(NSString *message) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{

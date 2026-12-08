@@ -17,6 +17,8 @@ extern NSString *const LTBrowserUserAgent;
 // The user agent of the client whose stream URL was handed out last, so the
 // media download can present the same identity that minted it.
 @property (nonatomic, copy) NSString *lastStreamUserAgent;
+// The client that minted the URL handed out last, so a refusal can skip it.
+@property (nonatomic, copy) NSString *lastStreamClientName;
 
 - (void)searchWithQuery:(NSString *)query type:(NSString *)type
              completion:(void (^)(NSArray *items, NSError *error))completion;
@@ -68,6 +70,11 @@ extern NSString *const LTBrowserUserAgent;
                            completion:(void (^)(NSArray *tracks, NSError *error))completion;
 
 - (void)streamURLForVideo:(NSString *)videoId
+               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
+
+// Same, but skipping one client: used when that client's URL was refused.
+- (void)streamURLForVideo:(NSString *)videoId
+          excludingClient:(NSString *)excludedClient
                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
 
 - (void)trackMetadataForVideoId:(NSString *)videoId

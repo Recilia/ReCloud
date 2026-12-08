@@ -209,6 +209,66 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     return [stem rangeOfCharacterFromSet:nonHex].location == NSNotFound;
 }
 
+// A ranged GET that is cancelled as soon as the status line arrives. It exists
+// so the probe sends exactly the request the player's download will send: some
+// clients accept a bounded range but refuse the open-ended one, and a probe
+// with friendlier headers proves nothing about the download that follows.
+@interface LTStreamProbe : NSObject
+@property (nonatomic, copy) void (^completion)(BOOL playable, NSString *reason);
+@property (nonatomic, strong) NSURLConnection *connection;
+- (void)startWithRequest:(NSURLRequest *)request;
+@end
+
+// Kept alive while running: NSURLConnection does not retain its delegate long
+// enough to promise a callback on every iOS version this app supports.
+static NSMutableSet *LTStreamProbes(void) {
+    static NSMutableSet *probes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ probes = [[NSMutableSet alloc] init]; });
+    return probes;
+}
+
+@implementation LTStreamProbe
+
+- (void)startWithRequest:(NSURLRequest *)request {
+    @synchronized(LTStreamProbes()) { [LTStreamProbes() addObject:self]; }
+    self.connection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:NO];
+    [self.connection scheduleInRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    [self.connection start];
+}
+
+- (void)finishPlayable:(BOOL)playable reason:(NSString *)reason {
+    void (^done)(BOOL, NSString *) = self.completion;
+    self.completion = nil;
+    @synchronized(LTStreamProbes()) { [LTStreamProbes() removeObject:self]; }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (done) done(playable, reason);
+    });
+}
+
+- (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
+    NSInteger statusCode = LTHTTPStatusCode(response);
+    [connection cancel];
+    self.connection = nil;
+    if (statusCode == 200 || statusCode == 206) {
+        [self finishPlayable:YES reason:nil];
+    } else {
+        [self finishPlayable:NO reason:[NSString stringWithFormat:@"HTTP %ld", (long)statusCode]];
+    }
+}
+
+- (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
+    [connection cancel];
+    self.connection = nil;
+    [self finishPlayable:NO reason:error.localizedDescription ?: @"no response"];
+}
+
+- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
+    // The status line is the whole answer; the body is not wanted.
+}
+
+@end
+
 @implementation LTYouTubeClient
 
 + (instancetype)sharedClient {
@@ -1285,25 +1345,20 @@ static NSString *LTShortSnippet(NSString *text) {
                  client:(NSString *)clientName
               userAgent:(NSString *)userAgent
              completion:(void (^)(BOOL playable, NSString *reason))completion {
+    (void)clientName;
     NSMutableURLRequest *request =
         [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                                   timeoutInterval:15.0];
-    [request setValue:@"bytes=0-1023" forHTTPHeaderField:@"Range"];
+                                   timeoutInterval:20.0];
+    // Exactly what -downloadAndPlayURL sends: open-ended range, the minting
+    // client's user agent, no account cookies. A URL that only tolerates a
+    // small bounded range would pass a friendlier probe and then 403.
+    [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
     [request setValue:(userAgent.length ? userAgent : LTBrowserUserAgent) forHTTPHeaderField:@"User-Agent"];
-    [LTConnectionClass() sendAsynchronousRequest:request queue:LTJSONParseQueue()
-                               completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        NSInteger statusCode = LTHTTPStatusCode(response);
-        BOOL playable = (!connectionError && (statusCode == 200 || statusCode == 206) && data.length > 0);
-        NSString *reason = nil;
-        if (!playable) {
-            reason = connectionError.localizedDescription;
-            if (!reason.length) reason = [NSString stringWithFormat:@"HTTP %ld", (long)statusCode];
-        }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (completion) completion(playable, reason);
-        });
-    }];
+    [request setHTTPShouldHandleCookies:NO];
+    LTStreamProbe *probe = [[LTStreamProbe alloc] init];
+    probe.completion = completion;
+    [probe startWithRequest:request];
 }
 
 // A player request as the client app itself would make it: matching
@@ -1380,17 +1435,39 @@ static NSString *LTShortSnippet(NSString *text) {
     // Each client is pinned to a version YouTube currently accepts; a stale
     // version is rejected before playability is checked at all, which is what
     // used to surface here as a bare "Playback unavailable".
+    [self streamURLForVideo:videoId excludingClient:nil completion:completion];
+}
+
+// A URL the media server refuses means that client's formats are unusable for
+// this video, so the retry asks again while skipping the client that failed
+// instead of buying the same dead URL a second time.
+- (void)streamURLForVideo:(NSString *)videoId
+          excludingClient:(NSString *)excludedClient
+               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    if (!videoId.length) {
+        if (completion) completion(nil, NO, 0, [self errorWithCode:1 message:@"Missing video id"]);
+        return;
+    }
+    // Each client is pinned to a version YouTube currently accepts; a stale
+    // version is rejected before playability is checked at all, which is what
+    // used to surface here as a bare "Playback unavailable".
     [self ensureVisitorDataWithCompletion:^{
         // VISIONOS and IOS_PRODUCER are the clients whose media URLs still
         // play without a PO token; IOS and ANDROID want one for GVS, and
         // ANDROID_VR 1.65.10 403s every format without it, so those follow.
-        NSArray *clients = @[
+        NSArray *allClients = @[
             @{ @"name": @"VISIONOS",      @"context": [self visionOSContext] },
             @{ @"name": @"IOS_PRODUCER",  @"context": [self iosProducerContext] },
             @{ @"name": @"IOS",           @"context": [self iosContext] },
             @{ @"name": @"ANDROID_VR",    @"context": [self androidVRContext] },
             @{ @"name": @"ANDROID",       @"context": [self androidContext] },
         ];
+        NSMutableArray *clients = [NSMutableArray array];
+        for (NSDictionary *candidate in allClients) {
+            if (excludedClient.length && [[candidate objectForKey:@"name"] isEqualToString:excludedClient]) continue;
+            [clients addObject:candidate];
+        }
+        if (!clients.count) clients = [NSMutableArray arrayWithArray:allClients];
         [self tryStreamClients:clients index:0 videoId:videoId lastError:nil retryAllowed:YES completion:completion];
     }];
 }
@@ -1593,6 +1670,7 @@ static NSString *LTShortSnippet(NSString *text) {
                     return;
                 }
                 self.lastStreamUserAgent = agent;
+                self.lastStreamClientName = clientName;
                 LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@",
                       clientName, (int)itag, (int)kbps, muxed, videoId, hasN, url);
                 if (completion) completion(url, muxed, kbps, nil);
