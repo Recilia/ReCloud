@@ -72,6 +72,9 @@ static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
 // URL from another one instead of repeating the same refusal.
 @property (nonatomic, copy) NSString *excludedStreamClient;
 @property (nonatomic, assign) NSInteger streamHTTPStatus;
+// How many bytes the response said the track is, so a body that stops early is
+// caught here instead of reaching the player as a file that parses but is short.
+@property (nonatomic, assign) long long streamExpectedBytes;
 @property (nonatomic, assign) NSInteger audioBitrateKbps;
 @property (nonatomic, strong) NSTimer *statsTimer;
 @property (nonatomic, assign) NSTimeInterval statsBaseTime;
@@ -95,6 +98,9 @@ static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
 // one -play call every transition used to make is now a bounded attempt that
 // checks what the player actually did.
 @property (nonatomic, assign) NSInteger startAttempts;
+// The file the current track was loaded from, so a player that refuses to start
+// can hand the same bytes to the other player instead of failing the track.
+@property (nonatomic, copy) NSString *currentFilePath;
 @property (nonatomic, strong) NSTimer *startVerifyTimer;
 // The AVPlayerItem whose -status is being watched (muxed playback), kept so the
 // observer is removed exactly once and late callbacks can be ignored.
@@ -261,14 +267,14 @@ static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
     }
 }
 
-- (void)startActivePlayer {
+- (BOOL)startActivePlayer {
     if (self.moviePlayer) {
         [self.audioPlayer pause];
         [self.moviePlayer play];
-    } else {
-        [self.moviePlayer pause];
-        [self.audioPlayer play];
+        return YES;
     }
+    [self.moviePlayer pause];
+    return [self.audioPlayer play];
 }
 
 - (void)pauseActivePlayer {
@@ -391,10 +397,16 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     // (route change, an interruption that never reported its end, backgrounding)
     // answers -play with NO and the track would stay silent.
     BOOL sessionActive = [self activateAudioSessionQuietly];
-    [self startActivePlayer];
-    LTLog(@"PLAY_ATTEMPT %d session=%d %@ videoId=%@",
-          (int)self.startAttempts, (int)sessionActive,
+    BOOL started = [self startActivePlayer];
+    LTLog(@"PLAY_ATTEMPT %d session=%d play=%d %@ videoId=%@",
+          (int)self.startAttempts, (int)sessionActive, (int)started,
           [self playerStateDescription], [self currentTrack].videoId);
+    if (!started && self.audioPlayer) {
+        LTLog(@"PLAY_REFUSED volume=%.2f channels=%d duration=%.2f file=%@",
+              self.audioPlayer.volume, (int)self.audioPlayer.numberOfChannels,
+              self.audioPlayer.duration,
+              [self.currentFilePath lastPathComponent] ?: @"?");
+    }
     // Verify on the next turn of the run loop rather than trusting the call:
     // AVAudioPlayer may not have flipped -isPlaying yet, and AVPlayer reports a
     // rate it cannot honour until its item is ready.
@@ -838,6 +850,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
         return;
     }
     [self stopMoviePlayer];
+    self.currentFilePath = path;
     NSError *error = nil;
     AVAudioPlayer *player = [[AVAudioPlayer alloc] initWithContentsOfURL:fileURL error:&error];
     if (!player) {
@@ -1028,6 +1041,7 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
     // let an old track's download label itself as the new one.
     self.streamVideoId = videoId.length ? videoId : self.pendingVideoId;
     self.streamHTTPStatus = 0;
+    self.streamExpectedBytes = -1;
     [self.streamConnection cancel];
     self.streamConnection = nil;
     self.streamData = [NSMutableData data];
@@ -1057,7 +1071,19 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     if (connection != self.streamConnection) return;
     NSHTTPURLResponse *http = LTHTTPResponse(response);
-    LTLog(@"DL_RESPONSE status=%d expected=%lld", (int)[http statusCode], [response expectedContentLength]);
+    self.streamExpectedBytes = [response expectedContentLength];
+    // A 206 answers "bytes 0-<n-1>/<n>": the part after the slash is the size of
+    // the whole track, which is what a complete download has to reach.
+    NSString *contentRange = [[http allHeaderFields] objectForKey:@"Content-Range"];
+    if ([contentRange isKindOfClass:[NSString class]]) {
+        NSRange slash = [contentRange rangeOfString:@"/"];
+        if (slash.location != NSNotFound) {
+            NSString *total = [[contentRange substringFromIndex:slash.location + 1]
+                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            if ([total longLongValue] > 0) self.streamExpectedBytes = [total longLongValue];
+        }
+    }
+    LTLog(@"DL_RESPONSE status=%d expected=%lld", (int)[http statusCode], self.streamExpectedBytes);
     self.streamHTTPStatus = [http statusCode];
     [self.streamData setLength:0];
     [self resetStreamWatchdog];
@@ -1098,7 +1124,26 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
 
 - (void)connectionDidFinishLoading:(NSURLConnection *)connection {
     if (connection != self.streamConnection) return;
-    LTLog(@"DL_FINISH bytes=%d status=%d", (int)self.streamData.length, (int)self.streamHTTPStatus);
+    LTLog(@"DL_FINISH bytes=%d expected=%lld status=%d",
+          (int)self.streamData.length, self.streamExpectedBytes, (int)self.streamHTTPStatus);
+    // A body that ends early still yields an MP4 whose header carries the whole
+    // duration, so AVAudioPlayer loads it, reports the real length and then
+    // never starts. Treat a short read as a failed download instead.
+    if (self.streamExpectedBytes > 0 &&
+        (long long)self.streamData.length < self.streamExpectedBytes) {
+        LTLog(@"DL_SHORT got %lld of %lld — treating as failed",
+              (long long)self.streamData.length, self.streamExpectedBytes);
+        self.streamConnection = nil;
+        [self stopStreamWatchdog];
+        self.isLoading = NO;
+        NSString *reason = [NSString stringWithFormat:@"Stream download incomplete (%lld of %lld bytes).",
+                            (long long)self.streamData.length, self.streamExpectedBytes];
+        [self recoverFromPlaybackFailure:[NSError errorWithDomain:NSURLErrorDomain
+                                                             code:NSURLErrorNetworkConnectionLost
+                                                         userInfo:@{NSLocalizedDescriptionKey: reason}]
+                                 videoId:self.streamVideoId];
+        return;
+    }
     self.streamConnection = nil;
     [self stopStreamWatchdog];
     if (![self.streamVideoId isEqualToString:self.pendingVideoId]) {
@@ -1404,7 +1449,7 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
         // alert: a screenshot of it is the only diagnostics a non-jailbroken
         // install can hand back.
         NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-        NSString *recent = LTLogRecentLines(6);
+        NSString *recent = LTLogRecentLines(12);
         NSString *body = [error localizedDescription] ?: @"unknown";
         NSString *message = [NSString stringWithFormat:@"%@\n\nv%@ @ %@\n%@",
                              body,
