@@ -87,7 +87,7 @@ typedef NS_ENUM(NSInteger, LTLibrarySegment) {
     self.segControl.selectedSegmentIndex = 0;
     [self.segControl setTitleTextAttributes:@{UITextAttributeFont: [UIFont boldSystemFontOfSize:11]}
                                    forState:UIControlStateNormal];
-    [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: [UIColor whiteColor]}
+    [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: [LTTheme isDark] ? [LTTheme text] : [UIColor whiteColor]}
                                    forState:UIControlStateSelected];
     self.segControl.tintColor = [LTTheme isDark] ? [LTTheme fill] : [LTTheme accent];
     [self.segControl addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];

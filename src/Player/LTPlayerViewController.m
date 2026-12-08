@@ -151,7 +151,7 @@ static BOOL sHasShownSwipeHint = NO;
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    self.titleLabel.textColor = [UIColor whiteColor];
+    self.titleLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
     self.titleLabel.backgroundColor = [UIColor clearColor];
     [self.mainPane addSubview:self.titleLabel];
 
@@ -232,7 +232,7 @@ static BOOL sHasShownSwipeHint = NO;
     // Halo for the held key. A soft white tint keeps it visible against the
     // grey pill without introducing another color.
     self.pressGlow = [[UIView alloc] initWithFrame:CGRectZero];
-    self.pressGlow.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.22f];
+    self.pressGlow.backgroundColor = [UIColor colorWithWhite:0.55f alpha:0.22f];
     self.pressGlow.userInteractionEnabled = NO;
     self.pressGlow.hidden = YES;
     [self.mainPane insertSubview:self.pressGlow belowSubview:self.prevButton];
@@ -1210,7 +1210,7 @@ static BOOL sHasShownSwipeHint = NO;
 
     UIView *grip = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 40, 5)];
     grip.tag = 99;
-    grip.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.55f];
+    grip.backgroundColor = [UIColor colorWithWhite:0.55f alpha:0.50f];
     grip.layer.cornerRadius = 2.5f;
     [strip addSubview:grip];
     return strip;
@@ -1226,7 +1226,7 @@ static BOOL sHasShownSwipeHint = NO;
 - (void)buildQueuePane {
     self.queueHeader = [[UILabel alloc] initWithFrame:CGRectZero];
     self.queueHeader.font = [UIFont boldSystemFontOfSize:14];
-    self.queueHeader.textColor = [UIColor whiteColor];
+    self.queueHeader.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
     self.queueHeader.backgroundColor = [UIColor clearColor];
     [self.queuePane addSubview:self.queueHeader];
 
@@ -1234,7 +1234,7 @@ static BOOL sHasShownSwipeHint = NO;
     self.queueTable.dataSource = self;
     self.queueTable.delegate = self;
     self.queueTable.backgroundColor = [UIColor clearColor];
-    self.queueTable.separatorColor = [UIColor colorWithWhite:1.0f alpha:0.25f];
+    self.queueTable.separatorColor = [UIColor colorWithWhite:0.55f alpha:0.20f];
     self.queueTable.rowHeight = 50.0f;
     self.queueTable.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     // Always-on reorder handles (Apple Music style): stay in editing mode but
@@ -1623,8 +1623,8 @@ static BOOL sHasShownSwipeHint = NO;
         CGFloat prevNextGlyph = pad ? (sb ? 26.0f : 52.0f) : 34.0f;
         CGFloat smallGlyph = pad ? (sb ? 22.0f : 52.0f) : 34.0f;
         CGFloat playGlyph = pad ? (sb ? 40.0f : 84.0f) : 56.0f;
-        UIColor *normal = [UIColor colorWithWhite:0.95f alpha:1.0f];
-        UIColor *highlighted = [UIColor colorWithWhite:0.55f alpha:1.0f];
+        UIColor *normal = [UIColor colorWithWhite:0.82f alpha:1.0f];
+        UIColor *highlighted = [UIColor colorWithWhite:0.52f alpha:1.0f];
 
         [self.prevButton setImage:[LTGraphics glyphIcon:0xF04A size:prevNextGlyph color:normal] forState:UIControlStateNormal];
         [self.nextButton setImage:[LTGraphics glyphIcon:0xF04E size:prevNextGlyph color:normal] forState:UIControlStateNormal];
@@ -1659,8 +1659,8 @@ static BOOL sHasShownSwipeHint = NO;
     // five discs are the same diameter, so the glyphs are too.
     CGFloat transportGlyph = 27.0f;
     CGFloat smallGlyph = 27.0f;
-    UIColor *black = [UIColor colorWithWhite:0.95f alpha:1.0f];
-    UIColor *blue = [UIColor colorWithWhite:0.55f alpha:1.0f];
+    UIColor *black = [UIColor colorWithWhite:0.82f alpha:1.0f];
+    UIColor *blue = [UIColor colorWithWhite:0.52f alpha:1.0f];
 
     if ([controller isPlaying]) {
         [self.playButton setImage:[LTGraphics glyphIcon:0xF04C size:transportGlyph color:black] forState:UIControlStateNormal];
@@ -1961,7 +1961,7 @@ static BOOL sHasShownSwipeHint = NO;
     }
     if (index == self.activeLyricIndex) return;
     self.activeLyricIndex = index;
-    UIColor *activeColor = [UIColor whiteColor];
+    UIColor *activeColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
     UIColor *idleColor = [UIColor colorWithWhite:0.18f alpha:1.0f];
     for (NSInteger i = 0; i < (NSInteger)self.lyricLabelViews.count; i++) {
         UILabel *label = [self.lyricLabelViews objectAtIndex:(NSUInteger)i];
@@ -1998,7 +1998,7 @@ static BOOL sHasShownSwipeHint = NO;
         cell = [[LTSimpleCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:CellId];
         cell.backgroundColor = [UIColor clearColor];
         cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.textLabel.textColor = [UIColor whiteColor];
+        cell.textLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
         cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
         cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.85f alpha:1.0f];
         cell.showsReorderControl = YES;
@@ -2016,7 +2016,7 @@ static BOOL sHasShownSwipeHint = NO;
         cell.textLabel.textColor = [LTTheme accent];
     } else {
         cell.textLabel.text = [NSString stringWithFormat:@"%d. %@", (int)idx + 1, track.title];
-        cell.textLabel.textColor = [UIColor whiteColor];
+        cell.textLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
     }
     NSMutableString *detail = [NSMutableString string];
     if (track.artist.length) [detail appendString:track.artist];

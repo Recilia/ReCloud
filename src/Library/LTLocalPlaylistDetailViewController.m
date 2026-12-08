@@ -500,7 +500,7 @@
     badge.clipsToBounds = YES;
     UILabel *label = [[UILabel alloc] initWithFrame:badge.bounds];
     label.text = @"Queued";
-    label.textColor = [UIColor whiteColor];
+    label.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
     label.font = [UIFont systemFontOfSize:11];
     label.textAlignment = NSTextAlignmentCenter;
     [badge addSubview:label];

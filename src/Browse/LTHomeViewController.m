@@ -78,6 +78,7 @@
     self.emptyLabel.numberOfLines = 0;
     self.emptyLabel.hidden = YES;
     [self.view addSubview:self.emptyLabel];
+    [self.view bringSubviewToFront:self.emptyLabel];
 
     self.accountSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:
                            [LTTheme isDark] ? UIActivityIndicatorViewStyleWhite
@@ -175,6 +176,18 @@
     [[NSNotificationCenter defaultCenter] removeObserver:self];
 }
 
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    // Keep the empty-state message directly under the banner and as wide as
+    // the current view, so rotation/split-view can never leave it clipped or
+    // sitting in the middle of content.
+    CGFloat bannerHeight = self.tableView.tableHeaderView
+        ? CGRectGetHeight(self.tableView.tableHeaderView.frame) : 0.0f;
+    CGFloat width = self.view.bounds.size.width;
+    self.emptyLabel.frame = CGRectMake(24.0f, bannerHeight + 64.0f, width - 48.0f, 80.0f);
+    [self.view bringSubviewToFront:self.emptyLabel];
+}
+
 - (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection {
     [super traitCollectionDidChange:previousTraitCollection];
     self.view.backgroundColor = [LTTheme background];
@@ -192,6 +205,7 @@
     if (self.refreshing) return;
     self.refreshing = YES;
     [self setRefreshItemBusy:YES];
+    [self updateEmptyState];
 
     [LTPersonalShelves invalidate];
     self.homeShelves = nil;
@@ -274,6 +288,7 @@
     }
     self.accountLoading = YES;
     [self.accountSpinner startAnimating];
+    [self updateEmptyState];
 
     LTYouTubeClient *client = [LTYouTubeClient sharedClient];
     __weak LTHomeViewController *weakSelf = self;
@@ -335,6 +350,7 @@
     NSArray *seeds = [LTPersonalShelves currentSeeds];
     self.radioSeeds = seeds;
     self.radioLoading = YES;
+    [self updateEmptyState];
 
     __weak LTHomeViewController *weakSelf = self;
     [LTPersonalShelves buildShelvesWithCompletion:^(NSArray *shelves, BOOL finished) {
@@ -383,16 +399,30 @@
     [self updateBannerText];
     [self rebuildSections];
     [self.tableView reloadData];
-    if (self.sections.count == 0) {
-        if ([[LTAuth sharedAuth] signedIn]) {
-            self.emptyLabel.text = @"Nothing here yet.\nPlay a song, or tap ↻ to fetch recommendations.";
-        } else {
-            self.emptyLabel.text = @"Nothing here yet.\nPlay a song and create playlists to see them.";
-        }
-        self.emptyLabel.hidden = NO;
-    } else {
+    [self updateEmptyState];
+}
+
+// The empty state is based on the sections that were actually built, not on
+// any single list, so a playlist (or a recent track) can never leave the
+// "Nothing here yet" message on screen. It is also suppressed while a refresh
+// is running so the message cannot flash over content that is still loading.
+- (void)updateEmptyState {
+    // A refresh or a still-loading account batch must never surface the
+    // message over content that has not arrived yet.
+    BOOL loading = self.refreshing || self.radioLoading || self.accountLoading;
+    BOOL empty = (self.sections.count == 0) && !loading;
+    if (!empty) {
         self.emptyLabel.hidden = YES;
+        return;
     }
+
+    if ([[LTAuth sharedAuth] signedIn]) {
+        self.emptyLabel.text = @"Nothing here yet.\nPlay a song, or tap ↻ to fetch recommendations.";
+    } else {
+        self.emptyLabel.text = @"Nothing here yet.\nPlay a song and create playlists to see them.";
+    }
+    self.emptyLabel.hidden = NO;
+    [self.view bringSubviewToFront:self.emptyLabel];
 }
 
 - (void)storeDidChange:(NSNotification *)notification {

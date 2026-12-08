@@ -204,7 +204,7 @@
     UIColor *normalColor = (dark && !ios7OrLater) ? [UIColor blackColor] : [LTTheme text];
     [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: normalColor}
                                   forState:UIControlStateNormal];
-    [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: [UIColor whiteColor]}
+    [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: dark ? [LTTheme text] : [UIColor whiteColor]}
                                   forState:UIControlStateSelected];
 }
 

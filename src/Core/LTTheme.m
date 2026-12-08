@@ -62,17 +62,15 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
     return function(traits, selector) == LTUserInterfaceStyleDark;
 }
 
-// Dark is one flat charcoal surface everywhere: page, grouped background,
-// cells and the tab/nav chrome are the same color, so nothing reads as a
-// stray black or white panel. Text is white/grey and the accent is neutral
-// too; red is no longer part of the dark palette. Light keeps the shipping
-// look (white surfaces, red accent).
+// Dark is black with dark-grey raised surfaces. Nothing in dark mode is pure
+// white: text tops out at light grey and every control is grey. Light keeps
+// the shipping look (white surfaces, red accent).
 static UIColor *LTThemeDarkSurface(void) {
-    return [UIColor colorWithWhite:0.102f alpha:1.0f]; // #1A1A1A
+    return [UIColor colorWithWhite:0.02f alpha:1.0f]; // #050505, near-black page
 }
 
 static UIColor *LTThemeDarkRaised(void) {
-    return [UIColor colorWithWhite:0.165f alpha:1.0f]; // #2A2A2A, controls on the flat surface
+    return [UIColor colorWithWhite:0.12f alpha:1.0f]; // #1F1F1F, controls
 }
 
 + (UIColor *)background {
@@ -84,9 +82,9 @@ static UIColor *LTThemeDarkRaised(void) {
 }
 
 + (UIColor *)cellBackground {
-    // Same as the page in dark: rows are separated by hairlines, not by a
-    // different fill, which is what makes the theme look uniform.
-    return [self isDark] ? LTThemeDarkSurface() : [UIColor whiteColor];
+    // Slightly above the black page so rows/cards still read as surfaces.
+    return [self isDark] ? [UIColor colorWithWhite:0.08f alpha:1.0f]  // #141414
+                         : [UIColor whiteColor];
 }
 
 + (UIColor *)fill {
@@ -100,28 +98,28 @@ static UIColor *LTThemeDarkRaised(void) {
 }
 
 + (UIColor *)text {
-    return [self isDark] ? [UIColor colorWithWhite:0.95f alpha:1.0f]                          // #F2F2F2
+    return [self isDark] ? [UIColor colorWithWhite:0.80f alpha:1.0f]                          // #CCCCCC
                          : [UIColor colorWithRed:0.075f green:0.075f blue:0.075f alpha:1.0f];  // #131313
 }
 
 + (UIColor *)secondaryText {
-    return [self isDark] ? [UIColor colorWithWhite:0.68f alpha:1.0f]
+    return [self isDark] ? [UIColor colorWithWhite:0.55f alpha:1.0f]                          // #8C8C8C
                          : [UIColor colorWithWhite:0.24f alpha:0.6f];
 }
 
 + (UIColor *)separator {
-    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.12f]
+    return [self isDark] ? [UIColor colorWithWhite:0.18f alpha:1.0f]                          // #2E2E2E
                          : [UIColor colorWithWhite:0.24f alpha:0.29f];
 }
 
 + (UIColor *)accent {
-    // Neutral in dark: active rows, tints and highlights stay white/grey.
-    return [self isDark] ? [UIColor colorWithWhite:0.92f alpha:1.0f]                          // #EBEBEB
+    // Neutral in dark: active rows, tints and highlights are grey, never white.
+    return [self isDark] ? [UIColor colorWithWhite:0.72f alpha:1.0f]                          // #B8B8B8
                          : [UIColor colorWithRed:0.80f green:0.0f blue:0.0f alpha:1.0f];       // #CC0000
 }
 
 + (UIColor *)tabIcon {
-    return [self isDark] ? [UIColor colorWithWhite:0.62f alpha:1.0f]
+    return [self isDark] ? [UIColor colorWithWhite:0.50f alpha:1.0f]
                          : [UIColor colorWithWhite:0.35f alpha:1.0f];
 }
 

@@ -204,13 +204,13 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
     [self.view addSubview:self.sidebarView];
 
     self.sidebarSeparator = [CALayer layer];
-    self.sidebarSeparator.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.12f].CGColor;
+    self.sidebarSeparator.backgroundColor = [UIColor colorWithWhite:0.55f alpha:0.16f].CGColor;
     [self.sidebarView.layer addSublayer:self.sidebarSeparator];
 
     self.sidebarTitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     self.sidebarTitleLabel.text = @"Re:Cloud";
     self.sidebarTitleLabel.font = [UIFont boldSystemFontOfSize:16];
-    self.sidebarTitleLabel.textColor = [UIColor colorWithWhite:0.85f alpha:1.0f];
+    self.sidebarTitleLabel.textColor = [UIColor colorWithWhite:0.78f alpha:1.0f];
     self.sidebarTitleLabel.backgroundColor = [UIColor clearColor];
     self.sidebarTitleLabel.textAlignment = NSTextAlignmentLeft;
     [self.sidebarView addSubview:self.sidebarTitleLabel];
@@ -272,7 +272,7 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
     button.titleLabel.font = [self niceSidebarFont];
     button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
 
-    UIColor *normalColor = [UIColor colorWithWhite:0.9f alpha:1.0f];
+    UIColor *normalColor = [UIColor colorWithWhite:0.78f alpha:1.0f];
     UIColor *selectedColor = [self accentColor];
 
     UIImage *normalIcon = [self sidebarIconImage:glyph tint:normalColor];
@@ -307,7 +307,7 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
     UIGraphicsBeginImageContextWithOptions(CGSizeMake(220.0f, 46.0f), NO, 0.0);
     UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:CGRectMake(0.0f, 0.0f, 220.0f, 46.0f)
                                                     cornerRadius:11.0f];
-    [[UIColor colorWithWhite:1.0f alpha:0.12f] setFill];
+    [[UIColor colorWithWhite:0.55f alpha:0.14f] setFill];
     [path fill];
     UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
     UIGraphicsEndImageContext();

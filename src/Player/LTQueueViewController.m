@@ -28,7 +28,7 @@
 
     self.headerLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 8, self.view.bounds.size.width - 32, 24)];
     self.headerLabel.font = [UIFont boldSystemFontOfSize:15];
-    self.headerLabel.textColor = [UIColor whiteColor];
+    self.headerLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
     self.headerLabel.backgroundColor = [UIColor clearColor];
     [self.view addSubview:self.headerLabel];
 
@@ -191,7 +191,7 @@
         cell = [[LTSimpleCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:CellId];
         cell.backgroundColor = [UIColor colorWithWhite:0.15f alpha:0.6f];
         cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.textLabel.textColor = [UIColor whiteColor];
+        cell.textLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
         cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
         cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.8f alpha:1.0f];
         cell.showsReorderControl = YES;
@@ -209,7 +209,7 @@
     } else {
         cell.imageView.image = nil;
         cell.textLabel.text = [NSString stringWithFormat:@"%d. %@", (int)idx + 1, track.title];
-        cell.textLabel.textColor = [UIColor whiteColor];
+        cell.textLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
     }
     NSMutableString *detail = [NSMutableString string];
     if (track.artist.length) [detail appendString:track.artist];
