@@ -33,15 +33,15 @@ static NSArray *LTAuthCookieWhitelist(void) {
     return names;
 }
 
-// The SAPISIDHASH header for one cookie header and origin. Kept separate from
-// the stored credentials so a candidate cookie can be tested before it is
-// saved over a working sign-in.
-static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *origin) {
+// One "<SCHEME> <time>_<digest>" pair. The digest is SHA-1 of
+// "<time> <SAPISID> <origin>", with SAPISID before the origin. The old
+// "<time> <origin> <SAPISID>" order is now treated as signed out by YouTube,
+// which made a perfectly valid pasted cookie report "no account".
+static NSString *LTAuthAuthorizationPair(NSString *scheme, NSString *sapisid,
+                                         NSString *origin, long long seconds) {
     if (!sapisid.length || !origin.length) return nil;
 
-    NSTimeInterval interval = [[NSDate date] timeIntervalSince1970];
-    long long seconds = (long long)interval;
-    NSString *payload = [NSString stringWithFormat:@"%lld %@ %@", seconds, origin, sapisid];
+    NSString *payload = [NSString stringWithFormat:@"%lld %@ %@", seconds, sapisid, origin];
 
     unsigned char digest[CC_SHA1_DIGEST_LENGTH];
     NSData *data = [payload dataUsingEncoding:NSUTF8StringEncoding];
@@ -51,7 +51,26 @@ static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *origin) 
     for (NSUInteger i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
         [hex appendFormat:@"%02x", digest[i]];
     }
-    return [NSString stringWithFormat:@"SAPISIDHASH %lld_%@", seconds, hex];
+    return [NSString stringWithFormat:@"%@ %lld_%@", scheme, seconds, hex];
+}
+
+// The Authorization header for one cookie header and origin. The current web
+// client sends SAPISIDHASH plus the 1P/3P variants, so do the same when those
+// cookies are present. Kept separate from the stored credentials so a candidate
+// cookie can be tested before it is saved over a working sign-in.
+static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *sapisid1,
+                                           NSString *sapisid3, NSString *origin) {
+    if (!origin.length) return nil;
+
+    long long seconds = (long long)[[NSDate date] timeIntervalSince1970];
+    NSMutableArray *pairs = [NSMutableArray array];
+    NSString *pair = LTAuthAuthorizationPair(@"SAPISIDHASH", sapisid, origin, seconds);
+    if (pair) [pairs addObject:pair];
+    pair = LTAuthAuthorizationPair(@"SAPISID1PHASH", sapisid1, origin, seconds);
+    if (pair) [pairs addObject:pair];
+    pair = LTAuthAuthorizationPair(@"SAPISID3PHASH", sapisid3, origin, seconds);
+    if (pair) [pairs addObject:pair];
+    return pairs.count ? [pairs componentsJoinedByString:@" "] : nil;
 }
 
 static NSString *LTAuthTrimmed(NSString *text) {
@@ -280,7 +299,11 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
 }
 
 - (NSString *)authorizationHeaderForOrigin:(NSString *)origin {
-    return LTAuthAuthorizationHeader([self sapisid], origin);
+    NSString *header = [self cookieHeader];
+    return LTAuthAuthorizationHeader([self sapisid],
+                                     LTAuthCookieValueForName(header, @"__Secure-1PAPISID"),
+                                     LTAuthCookieValueForName(header, @"__Secure-3PAPISID"),
+                                     origin);
 }
 
 - (NSString *)authorizationHeaderForCookieHeader:(NSString *)cookieHeader
@@ -290,7 +313,10 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
     NSString *sapisid = LTAuthCookieValueForName(cookieHeader, @"SAPISID");
     if (!sapisid.length) sapisid = LTAuthCookieValueForName(cookieHeader, @"__Secure-3PAPISID");
     if (!sapisid.length) sapisid = LTAuthCookieValueForName(cookieHeader, @"__Secure-1PAPISID");
-    return LTAuthAuthorizationHeader(sapisid, origin);
+    return LTAuthAuthorizationHeader(sapisid,
+                                     LTAuthCookieValueForName(cookieHeader, @"__Secure-1PAPISID"),
+                                     LTAuthCookieValueForName(cookieHeader, @"__Secure-3PAPISID"),
+                                     origin);
 }
 
 - (void)signOut {

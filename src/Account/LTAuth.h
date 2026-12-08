@@ -5,7 +5,8 @@
 // so the app uses the cookie-based SAPISIDHASH scheme that the YouTube
 // Music web client itself uses:
 //
-//   Authorization: SAPISIDHASH <unix-time>_<sha1("<time> <origin> <SAPISID>")>
+//   Authorization: SAPISIDHASH <time>_<sha1("<time> <SAPISID> <origin>")>
+//                  SAPISID1PHASH … SAPISID3PHASH …
 //
 // The SAPISID cookie is pasted manually from a desktop browser signed into
 // YouTube Music (the in-app web login was removed; see LTSignInViewController).
