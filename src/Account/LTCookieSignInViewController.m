@@ -4,6 +4,7 @@
 #import "LTYouTubeClient.h"
 #import "LTLog.h"
 #import "LTTheme.h"
+#import "LTMessagePopup.h"
 
 @interface LTCookieSignInViewController () <UITextViewDelegate>
 @property (nonatomic, strong) UIScrollView *scrollView;
@@ -74,8 +75,8 @@
     [self.cookieField addSubview:self.placeholderLabel];
 
     self.signInButton = [self buttonWithTitle:@"Sign In" action:@selector(signInTapped:)];
-    // Red is the light-theme call to action; dark keeps a neutral raised
-    // surface with white/grey text so it fits the flat palette.
+    // The accent is the same neutral dark grey as the rest of the light UI;
+    // dark keeps a raised grey surface so it stays legible on black.
     self.signInButton.backgroundColor = [LTTheme isDark] ? [LTTheme fill] : [LTTheme accent];
     [self.signInButton setTitleColor:[LTTheme isDark] ? [LTTheme text] : [UIColor whiteColor]
                             forState:UIControlStateNormal];
@@ -249,12 +250,8 @@
 }
 
 - (void)showMessage:(NSString *)title body:(NSString *)body {
-    UIAlertView *alert = [[UIAlertView alloc] initWithTitle:title
-                                                    message:body
-                                                   delegate:nil
-                                          cancelButtonTitle:@"OK"
-                                          otherButtonTitles:nil];
-    [alert show];
+    // A translucent in-app card instead of the system alert's opaque box.
+    [LTMessagePopup showInView:self.view title:title body:body];
 }
 
 @end

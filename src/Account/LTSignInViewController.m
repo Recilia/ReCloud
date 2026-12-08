@@ -364,8 +364,8 @@ static id LTWKHTTPCookieStore(void) {
     button.layer.borderColor = [LTTheme separator].CGColor;
     BOOL dark = [LTTheme isDark];
     // The accent is neutral light grey in dark mode, so a filled accent button
-    // would disappear under white text. Use the raised surface with white/grey
-    // text instead; light mode keeps the red call to action.
+    // would disappear under light text. Use the raised surface with white/grey
+    // text instead; light mode uses the same uniform dark-grey accent.
     button.backgroundColor = (accent && !dark) ? [LTTheme accent] : [LTTheme fill];
     [button setTitle:title forState:UIControlStateNormal];
     [button setTitleColor:((accent && !dark) ? [UIColor whiteColor] : [LTTheme text])

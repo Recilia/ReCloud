@@ -360,6 +360,23 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     return @{@"client": client};
 }
 
+// YouTube's producer client still hands back plain HTTPS audio/video URLs
+// (mp4a/H.264) instead of SABR-only data, and it does not require a PO token.
+// It is the only reliable direct-stream client left for this app.
+- (NSDictionary *)iosProducerContext {
+    NSMutableDictionary *client = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"clientName": @"IOS_PRODUCER",
+        @"clientVersion": @"0.147.945",
+        @"hl": @"en",
+        @"deviceMake": @"Apple",
+        @"deviceModel": @"iPhone16,2",
+        @"osName": @"iPhone",
+        @"osVersion": @"18.3.2.22D82",
+        @"userAgent": @"com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    }];
+    return @{@"client": client};
+}
+
 - (NSDictionary *)androidContext {
     NSMutableDictionary *client = [NSMutableDictionary dictionaryWithDictionary:@{
         @"clientName": @"ANDROID",
@@ -1150,42 +1167,54 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
         if (completion) completion(nil, NO, 0, [self errorWithCode:1 message:@"Missing video id"]);
         return;
     }
+    // IOS_PRODUCER first: it is the only client that still returns direct
+    // playable HTTPS URLs for guest sessions. ANDROID/IOS now answer OK but
+    // only expose SABR data (no `url`), and ANDROID_VR's URLs are 403 after
+    // YouTube's 2026 enforcement, so both stay as last-resort fallbacks.
+    NSArray *clients = @[
+        @{ @"name": @"IOS_PRODUCER", @"context": [self iosProducerContext] },
+        @{ @"name": @"ANDROID",      @"context": [self androidContext] },
+        @{ @"name": @"ANDROID_VR",   @"context": [self androidVRContext] },
+        @{ @"name": @"IOS",          @"context": [self iosContext] },
+    ];
+    [self tryStreamClients:clients index:0 videoId:videoId lastError:nil completion:completion];
+}
+
+- (void)tryStreamClients:(NSArray *)clients
+                   index:(NSUInteger)index
+                 videoId:(NSString *)videoId
+               lastError:(NSError *)lastError
+              completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    if (index >= clients.count) {
+        NSString *msg = [NSString stringWithFormat:@"All playback sources failed.\nLast error: %@",
+                         lastError.localizedDescription ?: @"unknown"];
+        if (completion) completion(nil, NO, 0, [self errorWithCode:2 message:msg]);
+        return;
+    }
+
+    NSDictionary *client = [clients objectAtIndex:index];
+    NSString *clientName = [client objectForKey:@"name"];
+    NSDictionary *context = [client objectForKey:@"context"];
+    LTLog(@"STREAM trying %@ for %@", clientName, videoId);
+
     __weak LTYouTubeClient *weakSelf = self;
-    // ANDROID first: it is the only client whose stream URLs googlevideo
-    // still accepts (ANDROID_VR URLs now 403 from PO-token enforcement, and
-    // IOS only returns URL-less SABR formats). VR stays as a later fallback.
-    [self fetchStreamURLWithContext:[self androidContext]
-                         clientName:@"ANDROID"
+    [self fetchStreamURLWithContext:context
+                         clientName:clientName
                             videoId:videoId
-                         completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *androidError) {
+                         completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *error) {
+        LTYouTubeClient *strongSelf = weakSelf;
+        if (!strongSelf) return;
         if (streamURL.length) {
             if (completion) completion(streamURL, muxed, kbps, nil);
             return;
         }
-        LTLog(@"STREAM falling back to ANDROID_VR client for %@", videoId);
-        [weakSelf fetchStreamURLWithContext:[weakSelf androidVRContext]
-                                 clientName:@"ANDROID_VR"
-                                    videoId:videoId
-                                 completion:^(NSString *vrURL, BOOL vrMuxed, NSInteger vrKbps, NSError *vrError) {
-            if (vrURL.length) {
-                if (completion) completion(vrURL, vrMuxed, vrKbps, nil);
-                return;
-            }
-            LTLog(@"STREAM falling back to IOS client for %@", videoId);
-            [weakSelf fetchStreamURLWithContext:[weakSelf iosContext]
-                                     clientName:@"IOS"
-                                        videoId:videoId
-                                     completion:^(NSString *iosURL, BOOL iosMuxed, NSInteger iosKbps, NSError *iosError) {
-                if (iosURL.length) {
-                    if (completion) completion(iosURL, iosMuxed, iosKbps, nil);
-                    return;
-                }
-                NSError *last = iosError ?: vrError ?: androidError;
-                NSString *msg = [NSString stringWithFormat:@"All playback sources failed.\nLast error: %@",
-                                 last.localizedDescription ?: @"unknown"];
-                if (completion) completion(nil, NO, 0, [weakSelf errorWithCode:2 message:msg]);
-            }];
-        }];
+        LTLog(@"STREAM %@ failed for %@: %@", clientName, videoId,
+              error.localizedDescription ?: @"no stream");
+        [strongSelf tryStreamClients:clients
+                               index:index + 1
+                             videoId:videoId
+                           lastError:error ?: lastError
+                          completion:completion];
     }];
 }
 

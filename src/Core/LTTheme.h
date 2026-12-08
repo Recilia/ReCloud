@@ -38,8 +38,14 @@ extern NSString * const LTThemeModeDidChangeNotification;
 + (UIColor *)text;               // primary text
 + (UIColor *)secondaryText;      // captions, detail text
 + (UIColor *)separator;
-+ (UIColor *)accent;             // light: YouTube red; dark: neutral white (no red)
++ (UIColor *)accent;             // light: neutral dark grey; dark: grey (no red)
 + (UIColor *)tabIcon;            // unselected tab bar icons
+
+// Semi-transparent message panels (empty states, dialogs). Both return a
+// see-through fill plus a faint hairline border so a message never reads as
+// an opaque white/grey block over the page.
++ (UIColor *)messageBackground;
++ (UIColor *)messageBorder;
 
 // Applies the active palette to a standard table cell: opaque background,
 // primary/detail label colors. Call it right after dequeue/creation; rows may

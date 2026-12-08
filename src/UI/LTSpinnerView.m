@@ -1,4 +1,5 @@
 #import "LTSpinnerView.h"
+#import "LTTheme.h"
 #import <QuartzCore/QuartzCore.h>
 
 @implementation LTSpinnerView {
@@ -13,7 +14,7 @@
         _hidesWhenStopped = YES;
         self.backgroundColor = [UIColor clearColor];
         _ringLayer = [CAShapeLayer layer];
-        _ringLayer.strokeColor = [[UIColor colorWithRed:0.0f green:0.478f blue:1.0f alpha:1.0f] CGColor];
+        _ringLayer.strokeColor = [[LTTheme accent] CGColor];
         _ringLayer.fillColor = [UIColor clearColor].CGColor;
         _ringLayer.lineCap = kCALineCapRound;
         _ringLayer.frame = self.bounds;

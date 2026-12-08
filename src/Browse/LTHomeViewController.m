@@ -74,8 +74,15 @@
     self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(24, 190, bounds.size.width - 48, 60)];
     self.emptyLabel.textAlignment = NSTextAlignmentCenter;
     self.emptyLabel.font = [UIFont systemFontOfSize:15];
-    self.emptyLabel.textColor = [LTTheme secondaryText];
+    self.emptyLabel.textColor = [LTTheme text];
     self.emptyLabel.numberOfLines = 0;
+    // A soft, see-through card instead of a flat opaque block. The fill is
+    // translucent so the page stays visible behind the message.
+    self.emptyLabel.backgroundColor = [LTTheme messageBackground];
+    self.emptyLabel.layer.cornerRadius = 12.0f;
+    self.emptyLabel.layer.borderWidth = 1.0f / [UIScreen mainScreen].scale;
+    self.emptyLabel.layer.borderColor = [LTTheme messageBorder].CGColor;
+    self.emptyLabel.clipsToBounds = YES;
     self.emptyLabel.hidden = YES;
     [self.view addSubview:self.emptyLabel];
     [self.view bringSubviewToFront:self.emptyLabel];
@@ -184,7 +191,11 @@
     CGFloat bannerHeight = self.tableView.tableHeaderView
         ? CGRectGetHeight(self.tableView.tableHeaderView.frame) : 0.0f;
     CGFloat width = self.view.bounds.size.width;
-    self.emptyLabel.frame = CGRectMake(24.0f, bannerHeight + 64.0f, width - 48.0f, 80.0f);
+    // Centered, capped card width; the height leaves room for the two lines
+    // plus padding so the text never touches the rounded edges.
+    CGFloat panelWidth = MIN(width - 64.0f, 380.0f);
+    self.emptyLabel.frame = CGRectMake(floorf((width - panelWidth) / 2.0f),
+                                       bannerHeight + 48.0f, panelWidth, 92.0f);
     [self.view bringSubviewToFront:self.emptyLabel];
 }
 

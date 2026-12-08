@@ -62,15 +62,15 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
     return function(traits, selector) == LTUserInterfaceStyleDark;
 }
 
-// Dark is black with dark-grey raised surfaces. Nothing in dark mode is pure
-// white: text tops out at light grey and every control is grey. Light keeps
-// the shipping look (white surfaces, red accent).
+// Dark is black with very dark grey raised surfaces. Nothing in dark mode is
+// pure white: text tops out at light grey and every control is grey. Light
+// keeps its white surfaces but shares the same neutral, red-free accent.
 static UIColor *LTThemeDarkSurface(void) {
-    return [UIColor colorWithWhite:0.02f alpha:1.0f]; // #050505, near-black page
+    return [UIColor colorWithWhite:0.0f alpha:1.0f]; // #000000, black page
 }
 
 static UIColor *LTThemeDarkRaised(void) {
-    return [UIColor colorWithWhite:0.12f alpha:1.0f]; // #1F1F1F, controls
+    return [UIColor colorWithWhite:0.10f alpha:1.0f]; // #1A1A1A, controls
 }
 
 + (UIColor *)background {
@@ -82,8 +82,8 @@ static UIColor *LTThemeDarkRaised(void) {
 }
 
 + (UIColor *)cellBackground {
-    // Slightly above the black page so rows/cards still read as surfaces.
-    return [self isDark] ? [UIColor colorWithWhite:0.08f alpha:1.0f]  // #141414
+    // Barely above the black page so rows/cards still read as surfaces.
+    return [self isDark] ? [UIColor colorWithWhite:0.045f alpha:1.0f]  // #0B0B0B
                          : [UIColor whiteColor];
 }
 
@@ -98,29 +98,42 @@ static UIColor *LTThemeDarkRaised(void) {
 }
 
 + (UIColor *)text {
-    return [self isDark] ? [UIColor colorWithWhite:0.80f alpha:1.0f]                          // #CCCCCC
+    return [self isDark] ? [UIColor colorWithWhite:0.78f alpha:1.0f]                          // #C7C7C7
                          : [UIColor colorWithRed:0.075f green:0.075f blue:0.075f alpha:1.0f];  // #131313
 }
 
 + (UIColor *)secondaryText {
-    return [self isDark] ? [UIColor colorWithWhite:0.55f alpha:1.0f]                          // #8C8C8C
+    return [self isDark] ? [UIColor colorWithWhite:0.52f alpha:1.0f]                          // #858585
                          : [UIColor colorWithWhite:0.24f alpha:0.6f];
 }
 
 + (UIColor *)separator {
-    return [self isDark] ? [UIColor colorWithWhite:0.18f alpha:1.0f]                          // #2E2E2E
+    return [self isDark] ? [UIColor colorWithWhite:0.14f alpha:1.0f]                          // #242424
                          : [UIColor colorWithWhite:0.24f alpha:0.29f];
 }
 
 + (UIColor *)accent {
-    // Neutral in dark: active rows, tints and highlights are grey, never white.
-    return [self isDark] ? [UIColor colorWithWhite:0.72f alpha:1.0f]                          // #B8B8B8
-                         : [UIColor colorWithRed:0.80f green:0.0f blue:0.0f alpha:1.0f];       // #CC0000
+    // Neutral in both themes: light uses a dark grey action colour (no red),
+    // dark uses grey; the app has one uniform monochrome accent.
+    return [self isDark] ? [UIColor colorWithWhite:0.68f alpha:1.0f]                          // #ADADAD
+                         : [UIColor colorWithWhite:0.16f alpha:1.0f];                          // #292929
 }
 
 + (UIColor *)tabIcon {
-    return [self isDark] ? [UIColor colorWithWhite:0.50f alpha:1.0f]
+    return [self isDark] ? [UIColor colorWithWhite:0.46f alpha:1.0f]
                          : [UIColor colorWithWhite:0.35f alpha:1.0f];
+}
+
++ (UIColor *)messageBackground {
+    // See-through, so the page (or content scrolling underneath) stays faintly
+    // visible instead of a flat block sitting on top of it.
+    return [self isDark] ? [UIColor colorWithWhite:0.20f alpha:0.55f]
+                         : [UIColor colorWithWhite:0.0f alpha:0.055f];
+}
+
++ (UIColor *)messageBorder {
+    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.10f]
+                         : [UIColor colorWithWhite:0.0f alpha:0.08f];
 }
 
 + (void)styleCell:(UITableViewCell *)cell {
