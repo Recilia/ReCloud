@@ -222,15 +222,17 @@ static BOOL sHasShownSwipeHint = NO;
 
     // Sits under every transport key, so the glyphs stay crisp on top of it.
     self.transportBar = [[UIView alloc] initWithFrame:CGRectZero];
-    self.transportBar.backgroundColor = [UIColor whiteColor];
+    // Neutral raised grey instead of a pure-white pill: the player stays one
+    // dark surface and only the glyphs stay white.
+    self.transportBar.backgroundColor = [UIColor colorWithWhite:0.22f alpha:1.0f];
     self.transportBar.userInteractionEnabled = NO; // taps go to the buttons
     self.transportBar.hidden = YES;
     [self.mainPane insertSubview:self.transportBar belowSubview:self.prevButton];
 
-    // Halo for the held key. A soft accent tint rather than white, because the
-    // row is already a white pill and a white glow on white would be invisible.
+    // Halo for the held key. A soft white tint keeps it visible against the
+    // grey pill without introducing another color.
     self.pressGlow = [[UIView alloc] initWithFrame:CGRectZero];
-    self.pressGlow.backgroundColor = [UIColor colorWithRed:0.42f green:0.62f blue:0.95f alpha:0.30f];
+    self.pressGlow.backgroundColor = [UIColor colorWithWhite:1.0f alpha:0.22f];
     self.pressGlow.userInteractionEnabled = NO;
     self.pressGlow.hidden = YES;
     [self.mainPane insertSubview:self.pressGlow belowSubview:self.prevButton];
@@ -682,7 +684,7 @@ static BOOL sHasShownSwipeHint = NO;
     button.layer.cornerRadius = diameter / 2.0f;
     button.layer.borderWidth = 0.0f;
     button.layer.borderColor = NULL;
-    button.layer.backgroundColor = [UIColor whiteColor].CGColor;
+    button.layer.backgroundColor = [UIColor colorWithWhite:0.22f alpha:1.0f].CGColor;
     button.clipsToBounds = YES;
 }
 
@@ -1621,8 +1623,8 @@ static BOOL sHasShownSwipeHint = NO;
         CGFloat prevNextGlyph = pad ? (sb ? 26.0f : 52.0f) : 34.0f;
         CGFloat smallGlyph = pad ? (sb ? 22.0f : 52.0f) : 34.0f;
         CGFloat playGlyph = pad ? (sb ? 40.0f : 84.0f) : 56.0f;
-        UIColor *normal = [UIColor blackColor];
-        UIColor *highlighted = [LTTheme accent];
+        UIColor *normal = [UIColor colorWithWhite:0.95f alpha:1.0f];
+        UIColor *highlighted = [UIColor colorWithWhite:0.55f alpha:1.0f];
 
         [self.prevButton setImage:[LTGraphics glyphIcon:0xF04A size:prevNextGlyph color:normal] forState:UIControlStateNormal];
         [self.nextButton setImage:[LTGraphics glyphIcon:0xF04E size:prevNextGlyph color:normal] forState:UIControlStateNormal];
@@ -1657,8 +1659,8 @@ static BOOL sHasShownSwipeHint = NO;
     // five discs are the same diameter, so the glyphs are too.
     CGFloat transportGlyph = 27.0f;
     CGFloat smallGlyph = 27.0f;
-    UIColor *black = [UIColor blackColor];
-    UIColor *blue = [LTTheme accent];
+    UIColor *black = [UIColor colorWithWhite:0.95f alpha:1.0f];
+    UIColor *blue = [UIColor colorWithWhite:0.55f alpha:1.0f];
 
     if ([controller isPlaying]) {
         [self.playButton setImage:[LTGraphics glyphIcon:0xF04C size:transportGlyph color:black] forState:UIControlStateNormal];

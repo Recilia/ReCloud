@@ -58,8 +58,13 @@ typedef NS_ENUM(NSInteger, LTLibrarySegment) {
 
     UIFont *font = (width < 360.0f) ? [UIFont boldSystemFontOfSize:9]
                                     : [UIFont boldSystemFontOfSize:11];
-    [self.segControl setTitleTextAttributes:@{UITextAttributeFont: font}
+    BOOL dark = [LTTheme isDark];
+    BOOL ios7OrLater = [[UIDevice currentDevice].systemVersion doubleValue] >= 7.0;
+    UIColor *normalColor = (dark && !ios7OrLater) ? [UIColor blackColor] : [LTTheme text];
+    [self.segControl setTitleTextAttributes:@{UITextAttributeFont: font,
+                                              UITextAttributeTextColor: normalColor}
                                    forState:UIControlStateNormal];
+    self.segControl.tintColor = dark ? [LTTheme fill] : [LTTheme accent];
 
     self.segControl.frame = CGRectMake(8, 6, width - 28, 30);
     self.tableView.frame = CGRectMake(0, tableY, width, bounds.size.height - tableY);
@@ -82,6 +87,9 @@ typedef NS_ENUM(NSInteger, LTLibrarySegment) {
     self.segControl.selectedSegmentIndex = 0;
     [self.segControl setTitleTextAttributes:@{UITextAttributeFont: [UIFont boldSystemFontOfSize:11]}
                                    forState:UIControlStateNormal];
+    [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: [UIColor whiteColor]}
+                                   forState:UIControlStateSelected];
+    self.segControl.tintColor = [LTTheme isDark] ? [LTTheme fill] : [LTTheme accent];
     [self.segControl addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];
     self.segControl.frame = CGRectMake(8, 6, bounds.size.width - 16, 30);
     self.segControl.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
@@ -94,6 +102,7 @@ typedef NS_ENUM(NSInteger, LTLibrarySegment) {
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tableView.backgroundColor = [LTTheme background];
+    [LTTheme styleTableView:self.tableView grouped:NO];
     [self.view addSubview:self.tableView];
     // Hold a downloaded-song row (Songs segment) to open the song menu;
     // a vertical drag still scrolls.

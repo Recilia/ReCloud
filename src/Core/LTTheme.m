@@ -62,11 +62,21 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
     return function(traits, selector) == LTUserInterfaceStyleDark;
 }
 
-// Dark: YouTube-style near-black surfaces. Light: clean white surfaces.
-// Both share the same red accent (slightly deeper on white for contrast).
+// Dark is one flat charcoal surface everywhere: page, grouped background,
+// cells and the tab/nav chrome are the same color, so nothing reads as a
+// stray black or white panel. Text is white/grey and the accent is neutral
+// too; red is no longer part of the dark palette. Light keeps the shipping
+// look (white surfaces, red accent).
+static UIColor *LTThemeDarkSurface(void) {
+    return [UIColor colorWithWhite:0.102f alpha:1.0f]; // #1A1A1A
+}
+
+static UIColor *LTThemeDarkRaised(void) {
+    return [UIColor colorWithWhite:0.165f alpha:1.0f]; // #2A2A2A, controls on the flat surface
+}
+
 + (UIColor *)background {
-    return [self isDark] ? [UIColor colorWithRed:0.059f green:0.059f blue:0.059f alpha:1.0f]   // #0F0F0F
-                         : [UIColor whiteColor];
+    return [self isDark] ? LTThemeDarkSurface() : [UIColor whiteColor];
 }
 
 + (UIColor *)groupedBackground {
@@ -74,42 +84,44 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
 }
 
 + (UIColor *)cellBackground {
-    return [self isDark] ? [UIColor colorWithRed:0.11f green:0.11f blue:0.11f alpha:1.0f]      // #1C1C1C
-                         : [UIColor whiteColor];
+    // Same as the page in dark: rows are separated by hairlines, not by a
+    // different fill, which is what makes the theme look uniform.
+    return [self isDark] ? LTThemeDarkSurface() : [UIColor whiteColor];
 }
 
 + (UIColor *)fill {
-    return [self isDark] ? [UIColor colorWithRed:0.15f green:0.15f blue:0.15f alpha:1.0f]      // #262626
+    return [self isDark] ? LTThemeDarkRaised()
                          : [UIColor colorWithWhite:0.95f alpha:1.0f];
 }
 
 + (UIColor *)placeholder {
-    return [self isDark] ? [UIColor colorWithRed:0.17f green:0.17f blue:0.17f alpha:1.0f]      // #2B2B2B
+    return [self isDark] ? LTThemeDarkRaised()
                          : [UIColor colorWithWhite:0.92f alpha:1.0f];
 }
 
 + (UIColor *)text {
-    return [self isDark] ? [UIColor colorWithRed:0.945f green:0.945f blue:0.945f alpha:1.0f]   // #F1F1F1
+    return [self isDark] ? [UIColor colorWithWhite:0.95f alpha:1.0f]                          // #F2F2F2
                          : [UIColor colorWithRed:0.075f green:0.075f blue:0.075f alpha:1.0f];  // #131313
 }
 
 + (UIColor *)secondaryText {
-    return [self isDark] ? [UIColor colorWithWhite:0.92f alpha:0.6f]
+    return [self isDark] ? [UIColor colorWithWhite:0.68f alpha:1.0f]
                          : [UIColor colorWithWhite:0.24f alpha:0.6f];
 }
 
 + (UIColor *)separator {
-    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.16f]
+    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.12f]
                          : [UIColor colorWithWhite:0.24f alpha:0.29f];
 }
 
 + (UIColor *)accent {
-    return [self isDark] ? [UIColor colorWithRed:1.0f green:0.20f blue:0.20f alpha:1.0f]       // #FF3333
+    // Neutral in dark: active rows, tints and highlights stay white/grey.
+    return [self isDark] ? [UIColor colorWithWhite:0.92f alpha:1.0f]                          // #EBEBEB
                          : [UIColor colorWithRed:0.80f green:0.0f blue:0.0f alpha:1.0f];       // #CC0000
 }
 
 + (UIColor *)tabIcon {
-    return [self isDark] ? [UIColor colorWithWhite:0.85f alpha:1.0f]
+    return [self isDark] ? [UIColor colorWithWhite:0.62f alpha:1.0f]
                          : [UIColor colorWithWhite:0.35f alpha:1.0f];
 }
 
@@ -118,6 +130,19 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
     cell.backgroundColor = [self cellBackground];
     cell.textLabel.textColor = [self text];
     cell.detailTextLabel.textColor = [self secondaryText];
+    if ([self isDark]) {
+        // iOS 6 grouped cells paint their own white rounded background view
+        // over -backgroundColor. Clearing it is what actually lets the dark
+        // surface through; on iOS 7+ it is nil already. Light mode keeps the
+        // stock grouped-cell look.
+        cell.backgroundView = nil;
+        cell.contentView.backgroundColor = [UIColor clearColor];
+        cell.textLabel.backgroundColor = [UIColor clearColor];
+        cell.detailTextLabel.backgroundColor = [UIColor clearColor];
+        UIView *selected = [[UIView alloc] init];
+        selected.backgroundColor = [self fill];
+        cell.selectedBackgroundView = selected;
+    }
 }
 
 + (void)styleTableView:(UITableView *)tableView grouped:(BOOL)grouped {

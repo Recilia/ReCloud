@@ -1,5 +1,6 @@
 #import "LTCrashReportViewController.h"
 #import "LTCrashReporter.h"
+#import "LTTheme.h"
 
 @interface LTCrashReportViewController () <UIAlertViewDelegate>
 @property (nonatomic, copy) NSString *report;
@@ -19,7 +20,7 @@
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor whiteColor];
+    self.view.backgroundColor = [LTTheme background];
 
     CGRect bounds = self.view.bounds;
     CGFloat width = bounds.size.width;
@@ -28,7 +29,7 @@
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 16, width - 32, 44)];
     title.backgroundColor = [UIColor clearColor];
     title.font = [UIFont boldSystemFontOfSize:17];
-    title.textColor = [UIColor blackColor];
+    title.textColor = [LTTheme text];
     title.numberOfLines = 2;
     title.text = @"Re:Cloud did not finish starting last time";
     [self.view addSubview:title];
@@ -41,8 +42,8 @@
     textView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     textView.editable = NO;
     textView.font = [UIFont systemFontOfSize:11];
-    textView.textColor = [UIColor blackColor];
-    textView.backgroundColor = [UIColor colorWithWhite:0.96f alpha:1.0f];
+    textView.textColor = [LTTheme text];
+    textView.backgroundColor = [LTTheme fill];
     textView.text = self.report ?: @"(no report text)";
     [self.view addSubview:textView];
     self.textView = textView;
@@ -52,6 +53,10 @@
     copy.frame = CGRectMake(16, buttonTop, (width - 48) / 2.0f, buttonHeight);
     copy.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleRightMargin;
     [copy setTitle:@"Copy report" forState:UIControlStateNormal];
+    // -tintColor is iOS 7+; sending the setter on iOS 6 would abort.
+    if ([copy respondsToSelector:@selector(setTintColor:)]) {
+        copy.tintColor = [LTTheme accent];
+    }
     [copy addTarget:self action:@selector(copyTapped:) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:copy];
 
@@ -59,6 +64,9 @@
     proceed.frame = CGRectMake(width / 2.0f + 8, buttonTop, (width - 48) / 2.0f, buttonHeight);
     proceed.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleLeftMargin;
     [proceed setTitle:@"Continue" forState:UIControlStateNormal];
+    if ([proceed respondsToSelector:@selector(setTintColor:)]) {
+        proceed.tintColor = [LTTheme accent];
+    }
     [proceed addTarget:self action:@selector(continueTapped:) forControlEvents:UIControlEventTouchUpInside];
     [self.view addSubview:proceed];
 }

@@ -64,22 +64,16 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
     for (NSInteger i = 0; i < 3; i++) {
         CGFloat x = margin + (CGFloat)i * (panelW + gap);
         UIView *card = [[UIView alloc] initWithFrame:CGRectMake(x, 8, panelW, 80)];
-        card.backgroundColor = [LTTheme accent];
+        card.backgroundColor = [LTTheme fill];
         card.layer.cornerRadius = 10.0f;
+        card.layer.borderWidth = 1.0f;
+        card.layer.borderColor = [LTTheme separator].CGColor;
         card.clipsToBounds = YES;
-
-        CAGradientLayer *gradient = [CAGradientLayer layer];
-        gradient.frame = card.bounds;
-        gradient.colors = @[
-            (id)[UIColor colorWithRed:0.75f green:0.10f blue:0.10f alpha:1.0f].CGColor,
-            (id)[UIColor colorWithRed:0.45f green:0.05f blue:0.05f alpha:1.0f].CGColor,
-        ];
-        [card.layer insertSublayer:gradient atIndex:0];
 
         UILabel *valueLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 10, panelW, 26)];
         valueLabel.textAlignment = NSTextAlignmentCenter;
         valueLabel.font = [UIFont boldSystemFontOfSize:20];
-        valueLabel.textColor = [UIColor whiteColor];
+        valueLabel.textColor = [LTTheme text];
         valueLabel.backgroundColor = [UIColor clearColor];
         valueLabel.minimumFontSize = 12;
         valueLabel.adjustsFontSizeToFitWidth = YES;
@@ -92,7 +86,7 @@ static NSString *LTFormatDuration(NSTimeInterval seconds) {
         UILabel *captionLabel = [[UILabel alloc] initWithFrame:CGRectMake(0, 40, panelW, 16)];
         captionLabel.textAlignment = NSTextAlignmentCenter;
         captionLabel.font = [UIFont systemFontOfSize:11];
-        captionLabel.textColor = [UIColor colorWithWhite:1.0f alpha:0.8f];
+        captionLabel.textColor = [LTTheme secondaryText];
         captionLabel.backgroundColor = [UIColor clearColor];
         captionLabel.text = [titles objectAtIndex:(NSUInteger)i];
         [card addSubview:captionLabel];

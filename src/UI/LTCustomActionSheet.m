@@ -30,7 +30,7 @@
             titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(pad, top, sheetW - pad * 2, 20)];
             titleLabel.text = title;
             titleLabel.font = [UIFont boldSystemFontOfSize:15];
-            titleLabel.textColor = [UIColor whiteColor];
+            titleLabel.textColor = [UIColor colorWithWhite:0.95f alpha:1.0f];
             titleLabel.textAlignment = NSTextAlignmentCenter;
             [self addSubview:titleLabel];
             top += 22.0f + 6.0f;
@@ -46,11 +46,11 @@
             [button setTitle:[buttonTitles objectAtIndex:(NSUInteger)i] forState:UIControlStateNormal];
             button.titleLabel.font = [UIFont systemFontOfSize:17];
             if (i == destructiveIndex) {
-                [button setTitleColor:[UIColor colorWithRed:1.0f green:0.35f blue:0.35f alpha:1.0f] forState:UIControlStateNormal];
+                [button setTitleColor:[UIColor colorWithWhite:0.72f alpha:1.0f] forState:UIControlStateNormal];
             } else {
-                [button setTitleColor:[LTTheme accent] forState:UIControlStateNormal];
+                [button setTitleColor:[UIColor colorWithWhite:0.95f alpha:1.0f] forState:UIControlStateNormal];
             }
-            button.backgroundColor = [UIColor colorWithRed:0.20f green:0.20f blue:0.20f alpha:1.0f];
+            button.backgroundColor = [UIColor colorWithWhite:0.17f alpha:1.0f];
             button.tag = i;
             [button addTarget:self action:@selector(buttonTapped:) forControlEvents:UIControlEventTouchUpInside];
             [self addSubview:button];

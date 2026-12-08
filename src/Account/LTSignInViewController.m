@@ -362,9 +362,14 @@ static id LTWKHTTPCookieStore(void) {
     button.layer.cornerRadius = 8;
     button.layer.borderWidth = 1;
     button.layer.borderColor = [LTTheme separator].CGColor;
-    button.backgroundColor = accent ? [LTTheme accent] : [LTTheme fill];
+    BOOL dark = [LTTheme isDark];
+    // The accent is neutral light grey in dark mode, so a filled accent button
+    // would disappear under white text. Use the raised surface with white/grey
+    // text instead; light mode keeps the red call to action.
+    button.backgroundColor = (accent && !dark) ? [LTTheme accent] : [LTTheme fill];
     [button setTitle:title forState:UIControlStateNormal];
-    [button setTitleColor:accent ? [UIColor whiteColor] : [LTTheme text] forState:UIControlStateNormal];
+    [button setTitleColor:((accent && !dark) ? [UIColor whiteColor] : [LTTheme text])
+                 forState:UIControlStateNormal];
     button.titleLabel.font = [UIFont systemFontOfSize:15];
     [button addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return button;

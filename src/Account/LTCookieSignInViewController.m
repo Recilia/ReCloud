@@ -74,15 +74,18 @@
     [self.cookieField addSubview:self.placeholderLabel];
 
     self.signInButton = [self buttonWithTitle:@"Sign In" action:@selector(signInTapped:)];
-    self.signInButton.backgroundColor = [LTTheme accent];
-    [self.signInButton setTitleColor:[UIColor whiteColor] forState:UIControlStateNormal];
+    // Red is the light-theme call to action; dark keeps a neutral raised
+    // surface with white/grey text so it fits the flat palette.
+    self.signInButton.backgroundColor = [LTTheme isDark] ? [LTTheme fill] : [LTTheme accent];
+    [self.signInButton setTitleColor:[LTTheme isDark] ? [LTTheme text] : [UIColor whiteColor]
+                            forState:UIControlStateNormal];
     self.signInButton.layer.borderWidth = 0;
     [self.scrollView addSubview:self.signInButton];
 
     self.guideButton = [self buttonWithTitle:@"How do I get my cookies?" action:@selector(guideTapped:)];
     [self.scrollView addSubview:self.guideButton];
 
-    // White reads against the red Sign In button in both themes.
+    // White reads against the dark button in both themes.
     self.spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
     self.spinner.hidesWhenStopped = YES;
     [self.scrollView addSubview:self.spinner];

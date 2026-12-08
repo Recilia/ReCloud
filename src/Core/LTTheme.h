@@ -38,7 +38,7 @@ extern NSString * const LTThemeModeDidChangeNotification;
 + (UIColor *)text;               // primary text
 + (UIColor *)secondaryText;      // captions, detail text
 + (UIColor *)separator;
-+ (UIColor *)accent;             // YouTube red; buttons, active tab, highlights
++ (UIColor *)accent;             // light: YouTube red; dark: neutral white (no red)
 + (UIColor *)tabIcon;            // unselected tab bar icons
 
 // Applies the active palette to a standard table cell: opaque background,

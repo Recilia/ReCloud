@@ -111,13 +111,13 @@
         self.window = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
     }
     UIViewController *controller = [[UIViewController alloc] init];
-    controller.view.backgroundColor = [UIColor whiteColor];
+    controller.view.backgroundColor = [LTTheme background];
 
     UILabel *label = [[UILabel alloc] initWithFrame:CGRectInset(controller.view.bounds, 20, 80)];
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     label.numberOfLines = 0;
     label.font = [UIFont systemFontOfSize:14];
-    label.textColor = [UIColor blackColor];
+    label.textColor = [LTTheme text];
     label.backgroundColor = [UIColor clearColor];
     label.text = [NSString stringWithFormat:
                   @"Re:Cloud could not finish starting.\n\n%@\n%@\n\n"

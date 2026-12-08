@@ -67,6 +67,7 @@
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tableView.backgroundColor = [LTTheme background];
+    [LTTheme styleTableView:self.tableView grouped:NO];
     self.tableView.tableHeaderView = [self buildBanner];
     [self.view addSubview:self.tableView];
 
@@ -79,7 +80,8 @@
     [self.view addSubview:self.emptyLabel];
 
     self.accountSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:
-                           UIActivityIndicatorViewStyleGray];
+                           [LTTheme isDark] ? UIActivityIndicatorViewStyleWhite
+                                            : UIActivityIndicatorViewStyleGray];
     self.accountSpinner.hidesWhenStopped = YES;
     self.accountSpinner.center = CGPointMake(bounds.size.width / 2.0f, 300.0f);
     self.accountSpinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin |
@@ -94,10 +96,10 @@
     CAGradientLayer *gradient = [CAGradientLayer layer];
     gradient.frame = banner.bounds;
     if ([LTTheme isDark]) {
-        gradient.colors = @[
-            (id)[UIColor colorWithRed:0.16f green:0.03f blue:0.03f alpha:1.0f].CGColor,
-            (id)[UIColor colorWithRed:0.42f green:0.08f blue:0.08f alpha:1.0f].CGColor,
-        ];
+        // Uniform dark: no black-to-red wash, just the same surface as the
+        // rest of the page with a hairline underneath.
+        UIColor *surface = [LTTheme background];
+        gradient.colors = @[ (id)surface.CGColor, (id)surface.CGColor ];
     } else {
         gradient.colors = @[
             (id)[UIColor colorWithWhite:0.97f alpha:1.0f].CGColor,
@@ -105,11 +107,18 @@
         ];
     }
     [banner.layer insertSublayer:gradient atIndex:0];
+    if ([LTTheme isDark]) {
+        UIView *hairline = [[UIView alloc] initWithFrame:CGRectMake(0, banner.bounds.size.height - 1.0f,
+                                                                    width, 1.0f / [UIScreen mainScreen].scale)];
+        hairline.backgroundColor = [LTTheme separator];
+        hairline.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleTopMargin;
+        [banner addSubview:hairline];
+    }
 
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 20, width - 32, 30)];
     titleLabel.text = @"Welcome back.";
     titleLabel.font = [UIFont boldSystemFontOfSize:24];
-    titleLabel.textColor = [LTTheme isDark] ? [UIColor whiteColor] : [LTTheme text];
+    titleLabel.textColor = [LTTheme text];
     titleLabel.backgroundColor = [UIColor clearColor];
     self.bannerTitleLabel = titleLabel;
     [banner addSubview:titleLabel];
@@ -117,8 +126,7 @@
     UILabel *subtitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 54, width - 32, 16)];
     subtitleLabel.text = @"";
     subtitleLabel.font = [UIFont systemFontOfSize:13];
-    subtitleLabel.textColor = [LTTheme isDark] ? [UIColor colorWithWhite:1.0f alpha:0.75f]
-                                               : [LTTheme secondaryText];
+    subtitleLabel.textColor = [LTTheme secondaryText];
     subtitleLabel.backgroundColor = [UIColor clearColor];
     self.bannerSubtitleLabel = subtitleLabel;
     [banner addSubview:subtitleLabel];

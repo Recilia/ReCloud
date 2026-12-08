@@ -106,6 +106,7 @@
     self.tableView.delegate = self;
     self.tableView.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tableView.backgroundColor = [LTTheme background];
+    [LTTheme styleTableView:self.tableView grouped:NO];
     [self.view addSubview:self.tableView];
     // Hold a result row to open the song menu; a vertical drag still scrolls.
     if (![self isPlaylistsMode]) {
@@ -194,7 +195,9 @@
     if (!self.segControl) return;
     BOOL dark = [LTTheme isDark];
     BOOL ios7OrLater = [[UIDevice currentDevice].systemVersion doubleValue] >= 7.0;
-    self.segControl.tintColor = [LTTheme accent];
+    // The selected segment is filled with the tint, so on a neutral dark theme
+    // it must be a raised grey (not near-white) for white labels to stay legible.
+    self.segControl.tintColor = dark ? [LTTheme fill] : [LTTheme accent];
     // iOS 6 still draws the control's light track, so dark text belongs on it
     // even in dark mode. From iOS 7 the track is transparent and the labels
     // must follow the palette.
@@ -206,7 +209,8 @@
 }
 
 // The search bar is UIKit chrome, so it keeps its light bar unless told
-// otherwise. Black bar style on dark; the field inside stays system-drawn.
+// otherwise. Black bar style on dark; the text field inside is themed too,
+// otherwise it stays a bright white pill in the middle of the dark screen.
 - (void)themeSearchBar {
     if (!self.searchBar) return;
     BOOL dark = [LTTheme isDark];
@@ -215,6 +219,22 @@
         self.searchBar.barTintColor = dark ? [LTTheme background] : [UIColor whiteColor];
     }
     self.searchBar.tintColor = [LTTheme accent];
+
+    for (UIView *sub in self.searchBar.subviews) {
+        if (![sub isKindOfClass:[UITextField class]]) continue;
+        UITextField *field = (UITextField *)sub;
+        field.backgroundColor = dark ? [LTTheme fill] : [UIColor whiteColor];
+        field.textColor = [LTTheme text];
+        if ([field respondsToSelector:@selector(setKeyboardAppearance:)]) {
+            field.keyboardAppearance = dark ? UIKeyboardAppearanceDark : UIKeyboardAppearanceDefault;
+        }
+        NSString *placeholder = self.searchBar.placeholder;
+        if ([field respondsToSelector:@selector(setAttributedPlaceholder:)] && placeholder.length) {
+            field.attributedPlaceholder = [[NSAttributedString alloc]
+                                           initWithString:placeholder
+                                               attributes:@{NSForegroundColorAttributeName: [LTTheme secondaryText]}];
+        }
+    }
 }
 
 - (BOOL)isPlaylistsMode {
