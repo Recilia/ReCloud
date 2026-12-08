@@ -353,13 +353,13 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
 - (NSDictionary *)iosContext {
     NSMutableDictionary *client = [NSMutableDictionary dictionaryWithDictionary:@{
         @"clientName": @"IOS",
-        @"clientVersion": @"20.10.4",
+        @"clientVersion": @"21.26.4",
         @"hl": @"en",
         @"deviceMake": @"Apple",
         @"deviceModel": @"iPhone16,2",
         @"osName": @"iPhone",
         @"osVersion": @"18.3.2.22D82",
-        @"userAgent": @"com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+        @"userAgent": @"com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
     }];
     return @{@"client": client};
 }
@@ -384,12 +384,12 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
 - (NSDictionary *)androidContext {
     NSMutableDictionary *client = [NSMutableDictionary dictionaryWithDictionary:@{
         @"clientName": @"ANDROID",
-        @"clientVersion": @"20.10.38",
+        @"clientVersion": @"21.26.364",
         @"hl": @"en",
         @"androidSdkVersion": @30,
         @"osName": @"Android",
         @"osVersion": @"11",
-        @"userAgent": @"com.google.android.youtube/20.10.38 (Linux; U; Android 11) gzip",
+        @"userAgent": @"com.google.android.youtube/21.26.364 (Linux; U; Android 11) gzip",
     }];
     return @{@"client": client};
 }
@@ -1276,6 +1276,36 @@ static NSString *LTShortSnippet(NSString *text) {
     return flat;
 }
 
+// A player response can name a URL that googlevideo then refuses with 403,
+// which reached the player as a bare NSURLErrorDomain 403 and stopped playback
+// even though the next client would have served the same video. One ranged
+// kilobyte proves the URL is really being served, so a client whose media is
+// blocked falls through instead of committing the download to a dead URL.
+- (void)probeStreamURL:(NSString *)urlString
+                 client:(NSString *)clientName
+              userAgent:(NSString *)userAgent
+             completion:(void (^)(BOOL playable, NSString *reason))completion {
+    NSMutableURLRequest *request =
+        [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
+                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                   timeoutInterval:15.0];
+    [request setValue:@"bytes=0-1023" forHTTPHeaderField:@"Range"];
+    [request setValue:(userAgent.length ? userAgent : LTBrowserUserAgent) forHTTPHeaderField:@"User-Agent"];
+    [LTConnectionClass() sendAsynchronousRequest:request queue:LTJSONParseQueue()
+                               completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        NSInteger statusCode = LTHTTPStatusCode(response);
+        BOOL playable = (!connectionError && (statusCode == 200 || statusCode == 206) && data.length > 0);
+        NSString *reason = nil;
+        if (!playable) {
+            reason = connectionError.localizedDescription;
+            if (!reason.length) reason = [NSString stringWithFormat:@"HTTP %ld", (long)statusCode];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(playable, reason);
+        });
+    }];
+}
+
 // A player request as the client app itself would make it: matching
 // X-YouTube-Client-* and user agent, the visitor id header, no cookie. Account
 // cookies are rejected by the ANDROID/IOS/VR clients, and a guest session is
@@ -1333,9 +1363,9 @@ static NSString *LTShortSnippet(NSString *text) {
         @"clientVersion": @"1.02",
         @"hl": @"en",
         @"deviceMake": @"Apple",
-        @"deviceModel": @"RealityDevice14,1",
+        @"deviceModel": @"RealityDevice17,1",
         @"osName": @"visionOS",
-        @"osVersion": @"2.4.0.22O209",
+        @"osVersion": @"26.5.23O471",
         @"userAgent": @"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
     }];
     return @{@"client": client};
@@ -1351,12 +1381,15 @@ static NSString *LTShortSnippet(NSString *text) {
     // version is rejected before playability is checked at all, which is what
     // used to surface here as a bare "Playback unavailable".
     [self ensureVisitorDataWithCompletion:^{
+        // VISIONOS and IOS_PRODUCER are the clients whose media URLs still
+        // play without a PO token; IOS and ANDROID want one for GVS, and
+        // ANDROID_VR 1.65.10 403s every format without it, so those follow.
         NSArray *clients = @[
-            @{ @"name": @"ANDROID_VR",    @"context": [self androidVRContext] },
-            @{ @"name": @"IOS",           @"context": [self iosContext] },
             @{ @"name": @"VISIONOS",      @"context": [self visionOSContext] },
-            @{ @"name": @"ANDROID",       @"context": [self androidContext] },
             @{ @"name": @"IOS_PRODUCER",  @"context": [self iosProducerContext] },
+            @{ @"name": @"IOS",           @"context": [self iosContext] },
+            @{ @"name": @"ANDROID_VR",    @"context": [self androidVRContext] },
+            @{ @"name": @"ANDROID",       @"context": [self androidContext] },
         ];
         [self tryStreamClients:clients index:0 videoId:videoId lastError:nil retryAllowed:YES completion:completion];
     }];
@@ -1545,9 +1578,25 @@ static NSString *LTShortSnippet(NSString *text) {
                 @"audioSampleRate": [best objectForKey:@"audioSampleRate"] ?: @"",
                 @"muxed": @(muxed),
             };
-            LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@",
-                  clientName, [[best objectForKey:@"itag"] intValue], (int)kbps, muxed, videoId, hasN, url);
-            if (completion) completion(url, muxed, kbps, nil);
+            NSInteger itag = [[best objectForKey:@"itag"] intValue];
+            [self probeStreamURL:url client:clientName userAgent:agent completion:^(BOOL playable, NSString *reason) {
+                if (!playable) {
+                    NSLog(@"LTYouTubeClient: %@ handed back a stream URL it refuses (%@) for videoId=%@",
+                          clientName, reason, videoId);
+                    LTLog(@"PLAYER media refused client=%@ itag=%d reason=%@ videoId=%@",
+                          clientName, (int)itag, reason ?: @"no response", videoId);
+                    if (completion) {
+                        completion(nil, NO, 0, [self errorWithCode:4
+                                                           message:[NSString stringWithFormat:@"%@ refused the stream (%@)",
+                                                                    clientName, reason ?: @"no response"]]);
+                    }
+                    return;
+                }
+                self.lastStreamUserAgent = agent;
+                LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@",
+                      clientName, (int)itag, (int)kbps, muxed, videoId, hasN, url);
+                if (completion) completion(url, muxed, kbps, nil);
+            }];
             return;
         }
 

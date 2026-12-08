@@ -1017,6 +1017,14 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:120.0];
     [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
+    // googlevideo refuses a media request that carries the account cookies the
+    // app holds for www.youtube.com, and it expects the same client identity
+    // that minted the URL. Either mismatch makes a good stream URL answer 403.
+    [request setHTTPShouldHandleCookies:NO];
+    NSString *streamUserAgent = [[LTYouTubeClient sharedClient] lastStreamUserAgent];
+    if (streamUserAgent.length) {
+        [request setValue:streamUserAgent forHTTPHeaderField:@"User-Agent"];
+    }
     BOOL hasN = ([urlString rangeOfString:@"&n="].location != NSNotFound || [urlString rangeOfString:@"?n="].location != NSNotFound);
     LTLog(@"START_DOWNLOAD videoId=%@ host=%@ hasN=%d fullurl=%@", self.streamVideoId, [request.URL host], hasN, urlString);
     self.streamConnection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:YES];

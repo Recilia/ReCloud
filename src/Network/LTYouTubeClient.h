@@ -14,6 +14,9 @@ extern NSString *const LTBrowserUserAgent;
 // streamURLForVideo:completion:. Keys: videoId, clientName, itag,
 // mimeType, bitrate (bps), audioSampleRate, muxed.
 @property (nonatomic, copy) NSDictionary *lastFormatInfo;
+// The user agent of the client whose stream URL was handed out last, so the
+// media download can present the same identity that minted it.
+@property (nonatomic, copy) NSString *lastStreamUserAgent;
 
 - (void)searchWithQuery:(NSString *)query type:(NSString *)type
              completion:(void (^)(NSArray *items, NSError *error))completion;
