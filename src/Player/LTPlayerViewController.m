@@ -95,7 +95,7 @@ static BOOL sHasShownSwipeHint = NO;
         self.edgesForExtendedLayout = UIRectEdgeNone;
     }
     self.title = @"Now Playing";
-    self.view.backgroundColor = [UIColor colorWithWhite:0.15f alpha:1.0f];
+    self.view.backgroundColor = [LTTheme playerBackground];
     // The queue/stats drawers slide in from the edges. Without clipping their
     // closed frames (which sit just outside the view) would render over the
     // tab bar / navigation chrome.
@@ -119,12 +119,12 @@ static BOOL sHasShownSwipeHint = NO;
     [self.view addSubview:self.mainPane];
 
     self.queuePane = [[UIView alloc] initWithFrame:CGRectMake(0, -drawerH, W, drawerH)];
-    self.queuePane.backgroundColor = [UIColor colorWithWhite:0.10f alpha:0.97f];
+    self.queuePane.backgroundColor = [[LTTheme playerElevated] colorWithAlphaComponent:0.97f];
     self.queuePane.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self.view addSubview:self.queuePane];
 
     self.statsPane = [[UIView alloc] initWithFrame:CGRectMake(0, H, W, drawerH)];
-    self.statsPane.backgroundColor = [UIColor colorWithWhite:0.10f alpha:0.97f];
+    self.statsPane.backgroundColor = [[LTTheme playerElevated] colorWithAlphaComponent:0.97f];
     self.statsPane.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     [self.view addSubview:self.statsPane];
 
@@ -132,14 +132,14 @@ static BOOL sHasShownSwipeHint = NO;
     self.statsDrawerOpen = NO;
 
     self.incomingArtworkView = [[UIImageView alloc] init];
-    self.incomingArtworkView.backgroundColor = [UIColor colorWithWhite:0.25f alpha:1.0f];
+    self.incomingArtworkView.backgroundColor = [LTTheme playerPlaceholder];
     self.incomingArtworkView.contentMode = UIViewContentModeScaleAspectFill;
     self.incomingArtworkView.clipsToBounds = YES;
     self.incomingArtworkView.alpha = 0.0f;
     [self.mainPane addSubview:self.incomingArtworkView];
 
     self.artworkView = [[UIImageView alloc] init];
-    self.artworkView.backgroundColor = [UIColor colorWithWhite:0.25f alpha:1.0f];
+    self.artworkView.backgroundColor = [LTTheme playerPlaceholder];
     self.artworkView.contentMode = UIViewContentModeScaleAspectFill;
     self.artworkView.clipsToBounds = YES;
     self.artworkView.userInteractionEnabled = NO;
@@ -151,21 +151,21 @@ static BOOL sHasShownSwipeHint = NO;
     self.titleLabel = [[UILabel alloc] init];
     self.titleLabel.textAlignment = NSTextAlignmentCenter;
     self.titleLabel.font = [UIFont boldSystemFontOfSize:16];
-    self.titleLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
+    self.titleLabel.textColor = [LTTheme playerText];
     self.titleLabel.backgroundColor = [UIColor clearColor];
     [self.mainPane addSubview:self.titleLabel];
 
     self.artistLabel = [[UILabel alloc] init];
     self.artistLabel.textAlignment = NSTextAlignmentCenter;
     self.artistLabel.font = [UIFont systemFontOfSize:13];
-    self.artistLabel.textColor = [UIColor colorWithWhite:0.8f alpha:1.0f];
+    self.artistLabel.textColor = [LTTheme playerSecondaryText];
     self.artistLabel.backgroundColor = [UIColor clearColor];
     [self.mainPane addSubview:self.artistLabel];
 
     self.sourceLabel = [[UILabel alloc] init];
     self.sourceLabel.textAlignment = NSTextAlignmentLeft;
     self.sourceLabel.font = [UIFont boldSystemFontOfSize:17];
-    self.sourceLabel.textColor = [UIColor colorWithWhite:0.9f alpha:1.0f];
+    self.sourceLabel.textColor = [LTTheme playerText];
     self.sourceLabel.backgroundColor = [UIColor clearColor];
     self.sourceLabel.text = @"";
     [self.mainPane addSubview:self.sourceLabel];
@@ -173,21 +173,21 @@ static BOOL sHasShownSwipeHint = NO;
     self.bitrateLabel = [[UILabel alloc] init];
     self.bitrateLabel.textAlignment = NSTextAlignmentLeft;
     self.bitrateLabel.font = [UIFont systemFontOfSize:11];
-    self.bitrateLabel.textColor = [UIColor colorWithWhite:0.6f alpha:1.0f];
+    self.bitrateLabel.textColor = [LTTheme playerSecondaryText];
     self.bitrateLabel.backgroundColor = [UIColor clearColor];
     self.bitrateLabel.text = @"";
     [self.mainPane addSubview:self.bitrateLabel];
 
     self.elapsedLabel = [[UILabel alloc] init];
     self.elapsedLabel.font = [UIFont systemFontOfSize:11];
-    self.elapsedLabel.textColor = [UIColor colorWithWhite:0.8f alpha:1.0f];
+    self.elapsedLabel.textColor = [LTTheme playerSecondaryText];
     self.elapsedLabel.backgroundColor = [UIColor clearColor];
     self.elapsedLabel.text = @"0:00";
     [self.mainPane addSubview:self.elapsedLabel];
 
     self.remainingLabel = [[UILabel alloc] init];
     self.remainingLabel.font = [UIFont systemFontOfSize:11];
-    self.remainingLabel.textColor = [UIColor colorWithWhite:0.8f alpha:1.0f];
+    self.remainingLabel.textColor = [LTTheme playerSecondaryText];
     self.remainingLabel.backgroundColor = [UIColor clearColor];
     self.remainingLabel.textAlignment = NSTextAlignmentRight;
     self.remainingLabel.text = @"0:00";
@@ -224,7 +224,7 @@ static BOOL sHasShownSwipeHint = NO;
     self.transportBar = [[UIView alloc] initWithFrame:CGRectZero];
     // Neutral raised grey instead of a pure-white pill: the player stays one
     // dark surface and only the glyphs stay white.
-    self.transportBar.backgroundColor = [UIColor colorWithWhite:0.22f alpha:1.0f];
+    self.transportBar.backgroundColor = [LTTheme playerSurface];
     self.transportBar.userInteractionEnabled = NO; // taps go to the buttons
     self.transportBar.hidden = YES;
     [self.mainPane insertSubview:self.transportBar belowSubview:self.prevButton];
@@ -232,7 +232,7 @@ static BOOL sHasShownSwipeHint = NO;
     // Halo for the held key. A soft white tint keeps it visible against the
     // grey pill without introducing another color.
     self.pressGlow = [[UIView alloc] initWithFrame:CGRectZero];
-    self.pressGlow.backgroundColor = [UIColor colorWithWhite:0.55f alpha:0.22f];
+    self.pressGlow.backgroundColor = [[LTTheme playerAccent] colorWithAlphaComponent:0.22f];
     self.pressGlow.userInteractionEnabled = NO;
     self.pressGlow.hidden = YES;
     [self.mainPane insertSubview:self.pressGlow belowSubview:self.prevButton];
@@ -246,7 +246,7 @@ static BOOL sHasShownSwipeHint = NO;
     self.pagesHint.text = @"Swipe down for queue   \u00B7   Swipe up for lyrics";
     self.pagesHint.textAlignment = NSTextAlignmentCenter;
     self.pagesHint.font = [UIFont boldSystemFontOfSize:12];
-    self.pagesHint.textColor = [UIColor colorWithWhite:0.85f alpha:0.85f];
+    self.pagesHint.textColor = [[LTTheme playerSecondaryText] colorWithAlphaComponent:0.9f];
     self.pagesHint.backgroundColor = [UIColor clearColor];
     self.pagesHint.hidden = YES;
     [self.mainPane addSubview:self.pagesHint];
@@ -684,7 +684,7 @@ static BOOL sHasShownSwipeHint = NO;
     button.layer.cornerRadius = diameter / 2.0f;
     button.layer.borderWidth = 0.0f;
     button.layer.borderColor = NULL;
-    button.layer.backgroundColor = [UIColor colorWithWhite:0.22f alpha:1.0f].CGColor;
+    button.layer.backgroundColor = [LTTheme playerSurface].CGColor;
     button.clipsToBounds = YES;
 }
 
@@ -1210,7 +1210,7 @@ static BOOL sHasShownSwipeHint = NO;
 
     UIView *grip = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 40, 5)];
     grip.tag = 99;
-    grip.backgroundColor = [UIColor colorWithWhite:0.55f alpha:0.50f];
+    grip.backgroundColor = [[LTTheme playerSecondaryText] colorWithAlphaComponent:0.45f];
     grip.layer.cornerRadius = 2.5f;
     [strip addSubview:grip];
     return strip;
@@ -1226,7 +1226,7 @@ static BOOL sHasShownSwipeHint = NO;
 - (void)buildQueuePane {
     self.queueHeader = [[UILabel alloc] initWithFrame:CGRectZero];
     self.queueHeader.font = [UIFont boldSystemFontOfSize:14];
-    self.queueHeader.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
+    self.queueHeader.textColor = [LTTheme playerText];
     self.queueHeader.backgroundColor = [UIColor clearColor];
     [self.queuePane addSubview:self.queueHeader];
 
@@ -1234,7 +1234,7 @@ static BOOL sHasShownSwipeHint = NO;
     self.queueTable.dataSource = self;
     self.queueTable.delegate = self;
     self.queueTable.backgroundColor = [UIColor clearColor];
-    self.queueTable.separatorColor = [UIColor colorWithWhite:0.55f alpha:0.20f];
+    self.queueTable.separatorColor = [[LTTheme playerSecondaryText] colorWithAlphaComponent:0.20f];
     self.queueTable.rowHeight = 50.0f;
     self.queueTable.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     // Always-on reorder handles (Apple Music style): stay in editing mode but
@@ -1623,8 +1623,8 @@ static BOOL sHasShownSwipeHint = NO;
         CGFloat prevNextGlyph = pad ? (sb ? 26.0f : 52.0f) : 34.0f;
         CGFloat smallGlyph = pad ? (sb ? 22.0f : 52.0f) : 34.0f;
         CGFloat playGlyph = pad ? (sb ? 40.0f : 84.0f) : 56.0f;
-        UIColor *normal = [UIColor colorWithWhite:0.82f alpha:1.0f];
-        UIColor *highlighted = [UIColor colorWithWhite:0.52f alpha:1.0f];
+        UIColor *normal = [LTTheme playerText];
+        UIColor *highlighted = [LTTheme playerAccent];
 
         [self.prevButton setImage:[LTGraphics glyphIcon:0xF04A size:prevNextGlyph color:normal] forState:UIControlStateNormal];
         [self.nextButton setImage:[LTGraphics glyphIcon:0xF04E size:prevNextGlyph color:normal] forState:UIControlStateNormal];
@@ -1659,8 +1659,8 @@ static BOOL sHasShownSwipeHint = NO;
     // five discs are the same diameter, so the glyphs are too.
     CGFloat transportGlyph = 27.0f;
     CGFloat smallGlyph = 27.0f;
-    UIColor *black = [UIColor colorWithWhite:0.82f alpha:1.0f];
-    UIColor *blue = [UIColor colorWithWhite:0.52f alpha:1.0f];
+    UIColor *black = [LTTheme playerText];
+    UIColor *blue = [LTTheme playerAccent];
 
     if ([controller isPlaying]) {
         [self.playButton setImage:[LTGraphics glyphIcon:0xF04C size:transportGlyph color:black] forState:UIControlStateNormal];
@@ -1858,7 +1858,7 @@ static BOOL sHasShownSwipeHint = NO;
     label.numberOfLines = 0;
     label.textAlignment = NSTextAlignmentCenter;
     label.font = [UIFont systemFontOfSize:15];
-    label.textColor = [UIColor colorWithWhite:0.75f alpha:1.0f];
+    label.textColor = [LTTheme playerSecondaryText];
     label.backgroundColor = [UIColor clearColor];
     label.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [self.lyricsScroll addSubview:label];
@@ -1896,7 +1896,7 @@ static BOOL sHasShownSwipeHint = NO;
         label.lineBreakMode = NSLineBreakByWordWrapping;
         label.textAlignment = NSTextAlignmentCenter;
         label.font = font;
-        label.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
+        label.textColor = [LTTheme playerText];
         label.backgroundColor = [UIColor clearColor];
         [self.lyricsScroll addSubview:label];
         [labels addObject:label];
@@ -1939,7 +1939,7 @@ static BOOL sHasShownSwipeHint = NO;
         label.lineBreakMode = NSLineBreakByWordWrapping;
         label.textAlignment = NSTextAlignmentCenter;
         label.font = font;
-        label.textColor = [UIColor colorWithWhite:0.18f alpha:1.0f];
+        label.textColor = [[LTTheme playerSecondaryText] colorWithAlphaComponent:0.55f];
         label.backgroundColor = [UIColor clearColor];
         [self.lyricsScroll addSubview:label];
         [labels addObject:label];
@@ -1961,8 +1961,8 @@ static BOOL sHasShownSwipeHint = NO;
     }
     if (index == self.activeLyricIndex) return;
     self.activeLyricIndex = index;
-    UIColor *activeColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
-    UIColor *idleColor = [UIColor colorWithWhite:0.18f alpha:1.0f];
+    UIColor *activeColor = [LTTheme playerText];
+    UIColor *idleColor = [[LTTheme playerSecondaryText] colorWithAlphaComponent:0.55f];
     for (NSInteger i = 0; i < (NSInteger)self.lyricLabelViews.count; i++) {
         UILabel *label = [self.lyricLabelViews objectAtIndex:(NSUInteger)i];
         UIColor *target = (i == index) ? activeColor : idleColor;
@@ -1998,9 +1998,9 @@ static BOOL sHasShownSwipeHint = NO;
         cell = [[LTSimpleCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:CellId];
         cell.backgroundColor = [UIColor clearColor];
         cell.textLabel.font = [UIFont systemFontOfSize:15];
-        cell.textLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
+        cell.textLabel.textColor = [LTTheme playerText];
         cell.detailTextLabel.font = [UIFont systemFontOfSize:12];
-        cell.detailTextLabel.textColor = [UIColor colorWithWhite:0.85f alpha:1.0f];
+        cell.detailTextLabel.textColor = [LTTheme playerSecondaryText];
         cell.showsReorderControl = YES;
     }
     LTPlayerController *controller = [LTPlayerController sharedController];
@@ -2010,13 +2010,13 @@ static BOOL sHasShownSwipeHint = NO;
     if (idx == controller.currentIndex) {
         cell.imageView.image = [self scaledQueueIcon:[LTGraphics glyphIcon:0xF04B
                                                                       size:20.0f
-                                                                     color:[LTTheme accent]]];
+                                                                     color:[LTTheme playerAccent]]];
         cell.imageView.contentMode = UIViewContentModeCenter;
         cell.textLabel.text = track.title;
-        cell.textLabel.textColor = [LTTheme accent];
+        cell.textLabel.textColor = [LTTheme playerAccent];
     } else {
         cell.textLabel.text = [NSString stringWithFormat:@"%d. %@", (int)idx + 1, track.title];
-        cell.textLabel.textColor = [UIColor colorWithWhite:0.82f alpha:1.0f];
+        cell.textLabel.textColor = [LTTheme playerText];
     }
     NSMutableString *detail = [NSMutableString string];
     if (track.artist.length) [detail appendString:track.artist];

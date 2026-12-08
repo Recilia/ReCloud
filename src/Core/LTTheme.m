@@ -62,19 +62,24 @@ static NSString * const kLTThemeMode = @"LTThemeMode";
     return function(traits, selector) == LTUserInterfaceStyleDark;
 }
 
-// Dark is black with very dark grey raised surfaces. Nothing in dark mode is
-// pure white: text tops out at light grey and every control is grey. Light
-// keeps its white surfaces but shares the same neutral, red-free accent.
-static UIColor *LTThemeDarkSurface(void) {
-    return [UIColor colorWithWhite:0.0f alpha:1.0f]; // #000000, black page
-}
+#pragma mark - Dark palette
 
-static UIColor *LTThemeDarkRaised(void) {
-    return [UIColor colorWithWhite:0.10f alpha:1.0f]; // #1A1A1A, controls
-}
+// Dark is a cool, layered navy: an almost-black page, raised surfaces that step
+// up in three visible levels, near-white type and one blue accent. Nothing is
+// pure black or pure white, so artwork and hairline borders still read against
+// the background on a low-contrast legacy LCD.
+static UIColor *LTDarkPage(void)      { return [UIColor colorWithRed:0.039f green:0.047f blue:0.071f alpha:1.0f]; } // #0A0C12
+static UIColor *LTDarkRaised(void)    { return [UIColor colorWithRed:0.102f green:0.118f blue:0.157f alpha:1.0f]; } // #1A1E28
+static UIColor *LTDarkCard(void)      { return [UIColor colorWithRed:0.063f green:0.075f blue:0.102f alpha:1.0f]; } // #10131A
+static UIColor *LTDarkPlaceholder(void){ return [UIColor colorWithRed:0.133f green:0.153f blue:0.212f alpha:1.0f]; } // #222736
+static UIColor *LTDarkInk(void)       { return [UIColor colorWithRed:0.949f green:0.965f blue:0.984f alpha:1.0f]; } // #F2F6FB
+static UIColor *LTDarkMuted(void)     { return [UIColor colorWithRed:0.612f green:0.651f blue:0.733f alpha:1.0f]; } // #9CA6BB
+static UIColor *LTDarkLine(void)      { return [UIColor colorWithRed:0.118f green:0.141f blue:0.188f alpha:1.0f]; } // #1E2430
+static UIColor *LTDarkAccent(void)    { return [UIColor colorWithRed:0.431f green:0.659f blue:1.0f alpha:1.0f]; } // #6EA8FF
+static UIColor *LTDarkTabs(void)      { return [UIColor colorWithRed:0.420f green:0.463f blue:0.533f alpha:1.0f]; } // #6B7688
 
 + (UIColor *)background {
-    return [self isDark] ? LTThemeDarkSurface() : [UIColor whiteColor];
+    return [self isDark] ? LTDarkPage() : [UIColor whiteColor];
 }
 
 + (UIColor *)groupedBackground {
@@ -82,59 +87,73 @@ static UIColor *LTThemeDarkRaised(void) {
 }
 
 + (UIColor *)cellBackground {
-    // Barely above the black page so rows/cards still read as surfaces.
-    return [self isDark] ? [UIColor colorWithWhite:0.045f alpha:1.0f]  // #0B0B0B
-                         : [UIColor whiteColor];
+    // One step above the page so rows and cards read as raised surfaces.
+    return [self isDark] ? LTDarkCard() : [UIColor whiteColor];
 }
 
 + (UIColor *)fill {
-    return [self isDark] ? LTThemeDarkRaised()
+    return [self isDark] ? LTDarkRaised()
                          : [UIColor colorWithWhite:0.95f alpha:1.0f];
 }
 
 + (UIColor *)placeholder {
-    return [self isDark] ? LTThemeDarkRaised()
+    return [self isDark] ? LTDarkPlaceholder()
                          : [UIColor colorWithWhite:0.92f alpha:1.0f];
 }
 
 + (UIColor *)text {
-    return [self isDark] ? [UIColor colorWithWhite:0.78f alpha:1.0f]                          // #C7C7C7
+    return [self isDark] ? LTDarkInk()
                          : [UIColor colorWithRed:0.075f green:0.075f blue:0.075f alpha:1.0f];  // #131313
 }
 
 + (UIColor *)secondaryText {
-    return [self isDark] ? [UIColor colorWithWhite:0.52f alpha:1.0f]                          // #858585
+    return [self isDark] ? LTDarkMuted()
                          : [UIColor colorWithWhite:0.24f alpha:0.6f];
 }
 
 + (UIColor *)separator {
-    return [self isDark] ? [UIColor colorWithWhite:0.14f alpha:1.0f]                          // #242424
+    return [self isDark] ? LTDarkLine()
                          : [UIColor colorWithWhite:0.24f alpha:0.29f];
 }
 
 + (UIColor *)accent {
-    // Neutral in both themes: light uses a dark grey action colour (no red),
-    // dark uses grey; the app has one uniform monochrome accent.
-    return [self isDark] ? [UIColor colorWithWhite:0.68f alpha:1.0f]                          // #ADADAD
+    // Light keeps the neutral dark-grey action colour; dark gets the blue
+    // accent so selected rows, toggles and bar buttons are recognisable.
+    return [self isDark] ? LTDarkAccent()
                          : [UIColor colorWithWhite:0.16f alpha:1.0f];                          // #292929
 }
 
 + (UIColor *)tabIcon {
-    return [self isDark] ? [UIColor colorWithWhite:0.46f alpha:1.0f]
+    return [self isDark] ? LTDarkTabs()
                          : [UIColor colorWithWhite:0.35f alpha:1.0f];
 }
 
 + (UIColor *)messageBackground {
     // See-through, so the page (or content scrolling underneath) stays faintly
     // visible instead of a flat block sitting on top of it.
-    return [self isDark] ? [UIColor colorWithWhite:0.20f alpha:0.55f]
+    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.055f]
                          : [UIColor colorWithWhite:0.0f alpha:0.055f];
 }
 
 + (UIColor *)messageBorder {
-    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.10f]
+    return [self isDark] ? [UIColor colorWithWhite:1.0f alpha:0.12f]
                          : [UIColor colorWithWhite:0.0f alpha:0.08f];
 }
+
+#pragma mark - Media skin (dark in every theme)
+
+// The player, the queue pane, the popups and the action sheets are a skin of
+// their own: they stay dark in light mode too. They use the same navy palette,
+// so a theme switch never makes them look like a different app.
++ (UIColor *)playerBackground    { return LTDarkPage(); }
++ (UIColor *)playerElevated      { return LTDarkCard(); }
++ (UIColor *)playerSurface       { return LTDarkRaised(); }
++ (UIColor *)playerPlaceholder   { return LTDarkPlaceholder(); }
++ (UIColor *)playerText          { return LTDarkInk(); }
++ (UIColor *)playerSecondaryText { return LTDarkMuted(); }
++ (UIColor *)playerAccent        { return LTDarkAccent(); }
+
+#pragma mark - Styling helpers
 
 + (void)styleCell:(UITableViewCell *)cell {
     if (!cell) return;

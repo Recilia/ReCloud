@@ -47,6 +47,17 @@ extern NSString * const LTThemeModeDidChangeNotification;
 + (UIColor *)messageBackground;
 + (UIColor *)messageBorder;
 
+// The media skin: the player, queue pane, popups and action sheets stay dark in
+// every theme, so they use their own fixed colours instead of the active
+// palette. Same navy family as the dark theme.
++ (UIColor *)playerBackground;
++ (UIColor *)playerElevated;
++ (UIColor *)playerSurface;
++ (UIColor *)playerPlaceholder;
++ (UIColor *)playerText;
++ (UIColor *)playerSecondaryText;
++ (UIColor *)playerAccent;
+
 // Applies the active palette to a standard table cell: opaque background,
 // primary/detail label colors. Call it right after dequeue/creation; rows may
 // override individual label colors afterwards. Without this UIKit keeps the

@@ -77,7 +77,7 @@ static LTMessagePopup *sCurrentPopup = nil;
 
         self.panel = [[UIView alloc] init];
         // Translucent, not a flat alert block: the page stays visible through it.
-        self.panel.backgroundColor = dark ? [UIColor colorWithWhite:0.08f alpha:0.80f]
+        self.panel.backgroundColor = dark ? [[LTTheme playerSurface] colorWithAlphaComponent:0.97f]
                                           : [UIColor colorWithWhite:0.99f alpha:0.90f];
         self.panel.layer.cornerRadius = 14.0f;
         self.panel.layer.borderWidth = 1.0f / [UIScreen mainScreen].scale;
@@ -109,8 +109,8 @@ static LTMessagePopup *sCurrentPopup = nil;
         [self.bodyScroll addSubview:self.bodyLabel];
 
         self.okButton = [UIButton buttonWithType:UIButtonTypeCustom];
-        self.okButton.backgroundColor = dark ? [LTTheme fill] : [LTTheme accent];
-        [self.okButton setTitleColor:dark ? [LTTheme text] : [UIColor whiteColor]
+        self.okButton.backgroundColor = dark ? [LTTheme playerAccent] : [LTTheme accent];
+        [self.okButton setTitleColor:dark ? [UIColor colorWithWhite:0.05f alpha:1.0f] : [UIColor whiteColor]
                             forState:UIControlStateNormal];
         self.okButton.titleLabel.font = [UIFont boldSystemFontOfSize:15];
         self.okButton.layer.cornerRadius = 8.0f;

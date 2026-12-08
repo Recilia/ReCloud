@@ -55,7 +55,7 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
         self.sidebarPlaylistsHeaderLabel = [[UILabel alloc] initWithFrame:CGRectZero];
         self.sidebarPlaylistsHeaderLabel.text = @"PLAYLISTS";
         self.sidebarPlaylistsHeaderLabel.font = [UIFont boldSystemFontOfSize:11.0f];
-        self.sidebarPlaylistsHeaderLabel.textColor = [UIColor colorWithWhite:0.55f alpha:1.0f];
+        self.sidebarPlaylistsHeaderLabel.textColor = [LTTheme playerSecondaryText];
         [self.sidebarPlaylistsScrollView addSubview:self.sidebarPlaylistsHeaderLabel];
     }
 
@@ -195,22 +195,22 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
 #pragma mark - Sidebar
 
 - (UIColor *)accentColor {
-    return [LTTheme accent];
+    return [LTTheme playerAccent];
 }
 
 - (void)buildSidebar {
     self.sidebarView = [[UIView alloc] initWithFrame:CGRectZero];
-    self.sidebarView.backgroundColor = [UIColor colorWithWhite:0.09f alpha:1.0f];
+    self.sidebarView.backgroundColor = [LTTheme playerBackground];
     [self.view addSubview:self.sidebarView];
 
     self.sidebarSeparator = [CALayer layer];
-    self.sidebarSeparator.backgroundColor = [UIColor colorWithWhite:0.55f alpha:0.16f].CGColor;
+    self.sidebarSeparator.backgroundColor = [[LTTheme playerSecondaryText] colorWithAlphaComponent:0.16f].CGColor;
     [self.sidebarView.layer addSublayer:self.sidebarSeparator];
 
     self.sidebarTitleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
     self.sidebarTitleLabel.text = @"Re:Cloud";
     self.sidebarTitleLabel.font = [UIFont boldSystemFontOfSize:16];
-    self.sidebarTitleLabel.textColor = [UIColor colorWithWhite:0.78f alpha:1.0f];
+    self.sidebarTitleLabel.textColor = [LTTheme playerText];
     self.sidebarTitleLabel.backgroundColor = [UIColor clearColor];
     self.sidebarTitleLabel.textAlignment = NSTextAlignmentLeft;
     [self.sidebarView addSubview:self.sidebarTitleLabel];
@@ -272,7 +272,7 @@ typedef NS_ENUM(NSInteger, LTSidebarMode) {
     button.titleLabel.font = [self niceSidebarFont];
     button.titleLabel.lineBreakMode = NSLineBreakByTruncatingTail;
 
-    UIColor *normalColor = [UIColor colorWithWhite:0.78f alpha:1.0f];
+    UIColor *normalColor = [LTTheme playerText];
     UIColor *selectedColor = [self accentColor];
 
     UIImage *normalIcon = [self sidebarIconImage:glyph tint:normalColor];
