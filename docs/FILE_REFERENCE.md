@@ -218,7 +218,10 @@ the failure alert as `Server said: <detail>.`.
 ### `LTAuth.h` / `LTAuth.m`
 Singleton holding Google account credentials for authenticated InnerTube calls, using the same
 cookie-based SAPISIDHASH scheme the YouTube Music web client uses:
-`Authorization: SAPISIDHASH <unixtime>_<sha1("<time> <origin> <SAPISID>")>`. The SAPISID cookie comes from the
+`Authorization: SAPISIDHASH <unixtime>_<sha1("<time> <SAPISID> <origin>")>`, plus the matching
+`SAPISID1PHASH`/`SAPISID3PHASH` schemes for the `__Secure-1PAPISID`/`__Secure-3PAPISID` cookies when
+they are present. The digest order is time, secret, origin; putting the origin before the secret
+makes even a valid session look signed out. The SAPISID cookie comes from the
 in-app Google page or is pasted from a desktop browser signed into YouTube Music (see
 `LTSignInViewController` and `LTCookieSignInViewController`). The API exposes `signedIn`, `accountName`, `sapisid`
 (SAPISID, then `__Secure-3PAPISID`, then `__Secure-1PAPISID`), `cookieHeader`, and methods

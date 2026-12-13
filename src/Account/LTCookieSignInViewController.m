@@ -41,7 +41,8 @@
     self.hintLabel.textColor = [LTTheme secondaryText];
     self.hintLabel.numberOfLines = 0;
     self.hintLabel.text = @"Paste the whole cookie line from a desktop browser signed into "
-                           "YouTube Music — SID=…; HSID=…; SAPISID=…";
+                           "YouTube Music — Network tab → Request Headers → cookie. It should "
+                           "contain SID=… and SAPISID=…";
     [self.scrollView addSubview:self.hintLabel];
 
     self.cookieField = [[UITextView alloc] init];

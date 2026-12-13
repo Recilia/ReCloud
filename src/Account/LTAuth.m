@@ -32,15 +32,15 @@ static NSArray *LTAuthCookieWhitelist(void) {
     return names;
 }
 
-// The SAPISIDHASH header for one cookie header and origin. Kept separate from
-// the stored credentials so a candidate cookie can be tested before it is
-// saved over a working sign-in.
-static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *origin) {
-    if (!sapisid.length || !origin.length) return nil;
+// One SAPISIDHASH-family header for a cookie value and origin. The digest
+// input is "<seconds> <cookie> <origin>" — timestamp, secret, then origin.
+// Getting that order wrong makes a perfectly valid cookie look signed out.
+static NSString *LTAuthAuthorizationHeaderWithScheme(NSString *sapisid, NSString *origin, NSString *scheme) {
+    if (!sapisid.length || !origin.length || !scheme.length) return nil;
 
     NSTimeInterval interval = [[NSDate date] timeIntervalSince1970];
     long long seconds = (long long)interval;
-    NSString *payload = [NSString stringWithFormat:@"%lld %@ %@", seconds, origin, sapisid];
+    NSString *payload = [NSString stringWithFormat:@"%lld %@ %@", seconds, sapisid, origin];
 
     unsigned char digest[CC_SHA1_DIGEST_LENGTH];
     NSData *data = [payload dataUsingEncoding:NSUTF8StringEncoding];
@@ -50,7 +50,11 @@ static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *origin) 
     for (NSUInteger i = 0; i < CC_SHA1_DIGEST_LENGTH; i++) {
         [hex appendFormat:@"%02x", digest[i]];
     }
-    return [NSString stringWithFormat:@"SAPISIDHASH %lld_%@", seconds, hex];
+    return [NSString stringWithFormat:@"%@ %lld_%@", scheme, seconds, hex];
+}
+
+static NSString *LTAuthAuthorizationHeader(NSString *sapisid, NSString *origin) {
+    return LTAuthAuthorizationHeaderWithScheme(sapisid, origin, @"SAPISIDHASH");
 }
 
 static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name) {
@@ -69,6 +73,32 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
     // is otherwise correct.
     NSString *value = [cookieHeader substringWithRange:[match rangeAtIndex:2]];
     return [value stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+}
+
+// YouTube's web client signs authenticated requests with the plain hash and,
+// when present, the 1P/3P variants. One is normally enough, but sending all
+// three (as yt-dlp does) keeps the session accepted after Google rotates one
+// of the cookies. The caller only ever sees one Authorization line.
+static NSString *LTAuthAuthorizationForCookies(NSString *cookieHeader, NSString *origin) {
+    if (!cookieHeader.length || !origin.length) return nil;
+
+    NSMutableArray *headers = [NSMutableArray array];
+
+    NSString *plain = LTAuthCookieValueForName(cookieHeader, @"SAPISID");
+    if (!plain.length) plain = LTAuthCookieValueForName(cookieHeader, @"__Secure-3PAPISID");
+    if (!plain.length) plain = LTAuthCookieValueForName(cookieHeader, @"__Secure-1PAPISID");
+    NSString *plainHeader = LTAuthAuthorizationHeader(plain, origin);
+    if (plainHeader.length) [headers addObject:plainHeader];
+
+    NSString *one = LTAuthAuthorizationHeaderWithScheme(
+        LTAuthCookieValueForName(cookieHeader, @"__Secure-1PAPISID"), origin, @"SAPISID1PHASH");
+    if (one.length) [headers addObject:one];
+
+    NSString *three = LTAuthAuthorizationHeaderWithScheme(
+        LTAuthCookieValueForName(cookieHeader, @"__Secure-3PAPISID"), origin, @"SAPISID3PHASH");
+    if (three.length) [headers addObject:three];
+
+    return headers.count ? [headers componentsJoinedByString:@" "] : nil;
 }
 
 @implementation LTAuth
@@ -223,17 +253,12 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
 }
 
 - (NSString *)authorizationHeaderForOrigin:(NSString *)origin {
-    return LTAuthAuthorizationHeader([self sapisid], origin);
+    return LTAuthAuthorizationForCookies([self cookieHeader], origin);
 }
 
 - (NSString *)authorizationHeaderForCookieHeader:(NSString *)cookieHeader
                                           origin:(NSString *)origin {
-    if (!cookieHeader.length) return nil;
-    // Same preference order as -sapisid.
-    NSString *sapisid = LTAuthCookieValueForName(cookieHeader, @"SAPISID");
-    if (!sapisid.length) sapisid = LTAuthCookieValueForName(cookieHeader, @"__Secure-3PAPISID");
-    if (!sapisid.length) sapisid = LTAuthCookieValueForName(cookieHeader, @"__Secure-1PAPISID");
-    return LTAuthAuthorizationHeader(sapisid, origin);
+    return LTAuthAuthorizationForCookies(cookieHeader, origin);
 }
 
 - (void)signOut {
