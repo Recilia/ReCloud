@@ -186,8 +186,12 @@ music charts; authenticated content (`fetchHomeRecommendations`, `fetchLibraryPl
 `fetchAccountHistory`, `fetchAccountNameWithCookieHeader:diagnostics:`); mix/radio
 playlists via the `next` endpoint; streaming
 (`streamURLForVideo:` → `fetchStreamURLWithContext:` hitting the `player` endpoint with a fallback
-chain ANDROID → ANDROID_VR → IOS, preferring adaptive audio itags 141/140/139 (256/128/48 kbps) and
-falling back to the muxed itag 18, recording `lastFormatInfo`); lyrics (caption track discovery via
+chain IOS_PRODUCER → VISIONOS → IOS → ANDROID_VR → ANDROID, preferring adaptive audio itags
+141/140/139 (256/128/48 kbps) and falling back to the muxed itag 18, recording `lastFormatInfo` and
+the minting client's name/User-Agent). Before a candidate URL is handed to the player it is proved
+with `probeStreamURL:client:userAgent:completion:` — the same open-ended ranged GET, client
+User-Agent and no cookies that the download will use. A client whose media is refused therefore
+falls through to the next source instead of committing the download to a URL that answers 403); lyrics (caption track discovery via
 the player response, the watch page's `ytInitialPlayerResponse` scrape, and caption text download
 with XML/JSON/VTT parsers; plus `fetchTimedLyricsForVideoId:`/`fetchLyricsForVideo:` using the
 YouTube Music lyrics browse response for timestamped or plain lyrics with source attribution); and
@@ -361,11 +365,17 @@ all cancel an attempt (`cancelStartVerification`). A transition is logged end to
 Playback is continuous by design: `recoverFromPlaybackFailure:videoId:` retries a track once with a
 freshly fetched stream URL (expired URLs and dropped connections answer 403/404 or fail outright),
 then skips to the next track, and only stops with an explanatory alert after
-`LTPlaybackFailureStreakLimit` failures in a row. Every failure path feeds it — stream URL fetch,
-HTTP ≥ 400 detected in `didReceiveResponse:`, connection errors, an empty download, `AVAudioPlayer`
-init/decode failures, `AVPlayerItemFailedToPlayToEndTime`, and a 30-second no-data stall caught by
-the `streamWatchdog` timer — and a confirmed start (`PLAY_CONFIRMED`) resets the streak. Retries set
-`suppressTrackStats` so a retried track is not counted as a second play. For the lock screen,
+`LTPlaybackFailureStreakLimit` failures in a row. A media refusal (HTTP 403/404/410/429/5xx, or
+every source refusing its probed URL) is handled separately: Google's edge throttles a client or a
+network for a few minutes at a time, so the same track is retried with fresh URLs and, where
+possible, another source, on a 2s/4s/8s/16s/30s backoff for up to four minutes
+(`LTTransientRetryWindow`) before the alert explains that it usually clears by itself. A media
+refusal never counts toward the failure streak or skips the song. Every failure path feeds recovery —
+stream URL fetch, HTTP ≥ 400 detected in `didReceiveResponse:`, connection errors, an empty
+download, `AVAudioPlayer` init/decode failures, `AVPlayerItemFailedToPlayToEndTime`, and a 30-second
+no-data stall caught by the `streamWatchdog` timer — and a confirmed start (`PLAY_CONFIRMED`) resets
+the streak and the transient-retry window. Retries set `suppressTrackStats` so a retried track is not
+counted as a second play. For the lock screen,
 `rewindToPreviousTrack` always goes back to the previous track (or the end of the queue when
 repeating), `updateNowPlayingInfo` is re-published on track change and from `statsTick:` so elapsed
 time and the progress bar stay accurate, and the artwork refreshes when it loads.

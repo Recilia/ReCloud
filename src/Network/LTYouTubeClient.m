@@ -206,6 +206,68 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     return [stem rangeOfCharacterFromSet:nonHex].location == NSNotFound;
 }
 
+#pragma mark - Stream URL probe
+
+// A ranged GET cancelled as soon as the status line arrives. It exists so the
+// probe sends exactly the request the player's download will send: some clients
+// accept a small bounded range but refuse the open-ended one, and a probe with
+// friendlier headers proves nothing about the download that follows.
+@interface LTStreamProbe : NSObject <NSURLConnectionDataDelegate>
+@property (nonatomic, copy) void (^completion)(BOOL playable, NSString *reason);
+@property (nonatomic, strong) NSURLConnection *connection;
+- (void)startWithRequest:(NSURLRequest *)request;
+@end
+
+// Kept alive while running: NSURLConnection does not retain its delegate long
+// enough to promise a callback on every iOS version this app supports.
+static NSMutableSet *LTStreamProbes(void) {
+    static NSMutableSet *probes;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ probes = [[NSMutableSet alloc] init]; });
+    return probes;
+}
+
+@implementation LTStreamProbe
+
+- (void)startWithRequest:(NSURLRequest *)request {
+    @synchronized(LTStreamProbes()) { [LTStreamProbes() addObject:self]; }
+    self.connection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:NO];
+    [self.connection scheduleInRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    [self.connection start];
+}
+
+- (void)finishPlayable:(BOOL)playable reason:(NSString *)reason {
+    void (^done)(BOOL, NSString *) = self.completion;
+    self.completion = nil;
+    @synchronized(LTStreamProbes()) { [LTStreamProbes() removeObject:self]; }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (done) done(playable, reason);
+    });
+}
+
+- (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
+    NSInteger statusCode = LTHTTPStatusCode(response);
+    [connection cancel];
+    self.connection = nil;
+    if (statusCode == 200 || statusCode == 206) {
+        [self finishPlayable:YES reason:nil];
+    } else {
+        [self finishPlayable:NO reason:[NSString stringWithFormat:@"HTTP %ld", (long)statusCode]];
+    }
+}
+
+- (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
+    [connection cancel];
+    self.connection = nil;
+    [self finishPlayable:NO reason:error.localizedDescription ?: @"no response"];
+}
+
+- (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
+    // The status line is the whole answer; the body is not wanted.
+}
+
+@end
+
 @implementation LTYouTubeClient
 
 + (instancetype)sharedClient {
@@ -1248,6 +1310,31 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     }];
 }
 
+// A player response can name a URL that googlevideo then refuses with 403,
+// which reached the player as a bare NSURLErrorDomain 403 and stopped playback
+// even though the next client would have served the same video. One ranged
+// request proves the URL is really being served, so a client whose media is
+// blocked falls through instead of committing the download to a dead URL.
+- (void)probeStreamURL:(NSString *)urlString
+                client:(NSString *)clientName
+             userAgent:(NSString *)userAgent
+            completion:(void (^)(BOOL playable, NSString *reason))completion {
+    (void)clientName;
+    NSMutableURLRequest *request =
+        [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
+                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                   timeoutInterval:20.0];
+    // Exactly what -downloadAndPlayURL sends: open-ended range, the minting
+    // client's user agent, no account cookies. A URL that only tolerates a
+    // small bounded range would pass a friendlier probe and then 403.
+    [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
+    [request setValue:(userAgent.length ? userAgent : LTBrowserUserAgent) forHTTPHeaderField:@"User-Agent"];
+    [request setHTTPShouldHandleCookies:NO];
+    LTStreamProbe *probe = [[LTStreamProbe alloc] init];
+    probe.completion = completion;
+    [probe startWithRequest:request];
+}
+
 - (void)fetchStreamURLWithContext:(NSDictionary *)context
                          clientName:(NSString *)clientName
                             videoId:(NSString *)videoId
@@ -1325,11 +1412,28 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
                 @"muxed": @(muxed),
             };
             // Remember which client and User-Agent produced this URL: the
-            // download must echo both or googlevideo answers 403.
-            self.lastStreamClientName = clientName;
-            self.lastStreamUserAgent = LTPath(context, @"client", @"userAgent", nil);
-            LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@", clientName, [[best objectForKey:@"itag"] intValue], (int)kbps, muxed, videoId, hasN, url);
-            if (completion) completion(url, muxed, kbps, nil);
+            // download must echo both or googlevideo answers 403. Nothing is
+            // recorded until the probe proves this URL is actually served.
+            NSString *agent = LTPath(context, @"client", @"userAgent", nil);
+            NSInteger itag = [[best objectForKey:@"itag"] intValue];
+            [self probeStreamURL:url client:clientName userAgent:agent completion:^(BOOL playable, NSString *reason) {
+                if (!playable) {
+                    NSLog(@"LTYouTubeClient: %@ handed back a stream URL it refuses (%@) for videoId=%@",
+                          clientName, reason, videoId);
+                    LTLog(@"PLAYER media refused client=%@ itag=%d reason=%@ videoId=%@",
+                          clientName, (int)itag, reason ?: @"no response", videoId);
+                    if (completion) {
+                        completion(nil, NO, 0, [self errorWithCode:4
+                                                           message:[NSString stringWithFormat:@"%@ refused the stream (%@)",
+                                                                    clientName, reason ?: @"no response"]]);
+                    }
+                    return;
+                }
+                self.lastStreamClientName = clientName;
+                self.lastStreamUserAgent = agent;
+                LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@", clientName, (int)itag, (int)kbps, muxed, videoId, hasN, url);
+                if (completion) completion(url, muxed, kbps, nil);
+            }];
         } else {
             NSLog(@"LTYouTubeClient: no playable stream found for videoId=%@", videoId);
             if (completion) completion(nil, NO, 0, [self errorWithCode:3 message:@"No playable stream found"]);

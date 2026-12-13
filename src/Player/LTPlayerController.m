@@ -80,6 +80,15 @@ static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
 // Continuous-playback recovery (see -recoverFromPlaybackFailure:videoId:).
 @property (nonatomic, assign) NSInteger consecutiveLoadFailures;
 @property (nonatomic, copy) NSString *lastRetriedVideoId;
+// A media refusal (HTTP 403/404/429/5xx) is normally YouTube's edge throttling
+// this network for a few minutes, not a dead track. The same track is retried
+// with fresh URLs on a backoff until the window expires, instead of skipping
+// through the queue and showing a failure alert.
+@property (nonatomic, strong) NSTimer *transientRetryTimer;
+@property (nonatomic, assign) NSTimeInterval transientRetryStart;
+@property (nonatomic, assign) NSInteger transientRetryAttempts;
+@property (nonatomic, copy) NSString *transientRetryVideoId;
+@property (nonatomic, assign) NSUInteger transientRetryGeneration;
 @property (nonatomic, assign) BOOL suppressTrackStats;
 @property (nonatomic, strong) NSTimer *streamWatchdog;
 // Bumped by every -loadCurrentTrack. A stream fetch or download from an earlier
@@ -416,6 +425,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
         self.consecutiveLoadFailures = 0;
         self.lastRetriedVideoId = nil;
         self.endRecoveryPending = NO;
+        [self resetTransientRetryState];
         self.isLoading = NO;
         LTLog(@"PLAY_CONFIRMED attempt=%d %@ videoId=%@",
               (int)self.startAttempts, [self playerStateDescription],
@@ -528,6 +538,8 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
 - (void)pausePlayback {
     // A deliberate pause cancels any start that is still being verified.
     [self cancelStartVerification];
+    // ...and any automatic retry that is waiting out a media refusal.
+    [self resetTransientRetryState];
     [self commitStatsDelta];
     LTLog(@"PAUSE videoId=%@ %@", [self currentTrack].videoId, [self playerStateDescription]);
     // Every caller of this is a deliberate pause (the in-app button, the lock
@@ -603,6 +615,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
 - (void)playQueue:(NSArray *)tracks atIndex:(NSInteger)index {
     if (!tracks.count) return;
     [self commitStatsDelta];
+    [self resetTransientRetryState];
     self.sourceQueue = [tracks copy];
     if (self.shuffleEnabled) {
         // Shuffle is on: the tapped song plays first and everything else
@@ -628,6 +641,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
 - (void)playQueue:(NSArray *)tracks shuffle:(BOOL)shuffle {
     if (!tracks.count) return;
     [self commitStatsDelta];
+    [self resetTransientRetryState];
     self.sourceQueue = [tracks copy];
     self.queue = [tracks copy];
     self.shuffleEnabled = shuffle;
@@ -662,6 +676,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
 - (void)jumpToIndex:(NSInteger)index {
     if (index < 0 || index >= (NSInteger)self.queue.count) return;
     [self commitStatsDelta];
+    [self resetTransientRetryState];
     self.currentIndex = index;
     [self postQueueChanged];
     [self loadCurrentTrack];
@@ -754,6 +769,9 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     if (!track) return;
     // Anything still being verified belongs to the track being replaced.
     [self cancelStartVerification];
+    // The retry that led here has fired; a queued one must not fire twice.
+    [self.transientRetryTimer invalidate];
+    self.transientRetryTimer = nil;
     // A new load invalidates everything still in flight: the stream fetch and
     // the download for the previous track must not be able to start playing
     // over this one, and the end-of-item watchdog starts fresh.
@@ -792,6 +810,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     // against this, and a stale id used to short-circuit them into silence.
     if (![self.pendingVideoId isEqualToString:track.videoId]) {
         self.excludedStreamClient = nil;
+        [self resetTransientRetryState];
     }
     self.pendingVideoId = track.videoId;
 
@@ -939,6 +958,103 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
 // really gone — stops playback, and then it says why.
 static const NSInteger LTPlaybackFailureStreakLimit = 3;
 
+// A media refusal is different from a dead network. Google's edge answers 403
+// (and occasionally 404/429/5xx) when it is throttling a client or a network,
+// and the refusal clears on its own after a few minutes. Retry the same track
+// with fresh URLs and, where possible, another source, backing off as the
+// streak grows. Only after this window is spent does the player report it.
+static const NSTimeInterval LTTransientRetryWindow = 240.0; // four minutes
+static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
+
+- (BOOL)isTransientStreamRefusal:(NSError *)error {
+    if ([[error domain] isEqualToString:NSURLErrorDomain]) {
+        NSInteger code = [error code];
+        if (code == 403 || code == 404 || code == 410 || code == 429 ||
+            code == 500 || code == 502 || code == 503 || code == 504) {
+            return YES;
+        }
+    }
+    NSString *text = [error localizedDescription] ?: @"";
+    return ([text rangeOfString:@"refused the stream"].location != NSNotFound ||
+            [text rangeOfString:@"Stream download failed"].location != NSNotFound);
+}
+
+- (void)resetTransientRetryState {
+    [self.transientRetryTimer invalidate];
+    self.transientRetryTimer = nil;
+    self.transientRetryStart = 0;
+    self.transientRetryAttempts = 0;
+    self.transientRetryVideoId = nil;
+}
+
+- (void)scheduleTransientRetryForTrack:(NSString *)videoId {
+    // A retry is already queued; the failure that is arriving now belongs to
+    // the attempt that produced it.
+    if (self.transientRetryTimer || self.userPaused) return;
+
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    if (self.transientRetryStart <= 0) {
+        self.transientRetryStart = now;
+        self.transientRetryAttempts = 0;
+    }
+    self.transientRetryAttempts += 1;
+    NSTimeInterval elapsed = now - self.transientRetryStart;
+
+    if (elapsed >= LTTransientRetryWindow) {
+        [self resetTransientRetryState];
+        self.isLoading = NO;
+        [self pausePlayback];
+        NSError *shown = [NSError errorWithDomain:NSURLErrorDomain
+                                             code:403
+                                         userInfo:@{NSLocalizedDescriptionKey:
+            @"YouTube is temporarily refusing playback from this network. "
+            @"This usually clears after a few minutes - tap Play to try again."}];
+        [self showError:shown];
+        return;
+    }
+
+    // 2s, 4s, 8s, 16s, then every 30s. A short first wait is enough for a
+    // rotated URL; the longer ones let an edge throttle expire.
+    NSTimeInterval delay = 2.0;
+    for (NSInteger i = 1; i < self.transientRetryAttempts && delay < LTTransientRetryMaxDelay; i++) {
+        delay *= 2.0;
+    }
+    if (delay > LTTransientRetryMaxDelay) delay = LTTransientRetryMaxDelay;
+    self.transientRetryVideoId = videoId;
+    self.transientRetryGeneration = self.loadGeneration;
+    self.isLoading = YES;
+    LTLog(@"RECOVER media refusal, retry %d in %.0fs (%.0fs of %.0fs) videoId=%@",
+          (int)self.transientRetryAttempts, delay, elapsed, LTTransientRetryWindow, videoId);
+    self.transientRetryTimer = [NSTimer scheduledTimerWithTimeInterval:delay
+                                                               target:self
+                                                             selector:@selector(transientRetryFired:)
+                                                             userInfo:nil
+                                                              repeats:NO];
+    [[NSRunLoop mainRunLoop] addTimer:self.transientRetryTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)transientRetryFired:(NSTimer *)timer {
+    self.transientRetryTimer = nil;
+    if (self.userPaused) {
+        [self resetTransientRetryState];
+        return;
+    }
+    // The user picked another track (or the queue ended) while waiting.
+    if (self.loadGeneration != self.transientRetryGeneration) {
+        [self resetTransientRetryState];
+        return;
+    }
+    LTTrack *track = [self currentTrack];
+    if (!track || ![track.videoId isEqualToString:self.transientRetryVideoId] ||
+        ![self.pendingVideoId isEqualToString:track.videoId]) {
+        [self resetTransientRetryState];
+        return;
+    }
+    LTLog(@"RECOVER retrying %@ after a media refusal", track.videoId);
+    self.suppressTrackStats = YES;
+    [self loadCurrentTrack];
+}
+
 - (void)recoverFromPlaybackFailure:(NSError *)error videoId:(NSString *)videoId {
     LTTrack *track = [self currentTrack];
     if (!track) {
@@ -948,6 +1064,12 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
     }
     if (videoId.length && track.videoId.length && ![videoId isEqualToString:track.videoId]) {
         // The failure belongs to a track the user has already left.
+        return;
+    }
+    if ([self isTransientStreamRefusal:error]) {
+        LTLog(@"RECOVER transient refusal videoId=%@ err=%@",
+              track.videoId, error.localizedDescription ?: @"(no error)");
+        [self scheduleTransientRetryForTrack:track.videoId];
         return;
     }
     self.consecutiveLoadFailures += 1;
@@ -1140,11 +1262,13 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
     NSString *path = [LTTempDirectory() stringByAppendingPathComponent:(self.pendingMuxed ? @"lt_track.mp4" : @"lt_track.m4a")];
     [self.streamData writeToFile:path atomically:YES];
     LTLog(@"WROTE file, playing %@", self.streamVideoId);
+    [self resetTransientRetryState];
     [self loadLocalFileAtPath:path];
 }
 
 - (void)nextTrack {
     [self commitStatsDelta];
+    [self resetTransientRetryState];
     // A start still being verified belongs to the track being left.
     [self cancelStartVerification];
     LTLog(@"NEXT index=%d count=%d repeat=%d from=%@",
@@ -1177,6 +1301,7 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
 // loaded instead of fetching it again: no download gap, no second play count,
 // and nothing left sitting in a finished state.
 - (void)replayCurrentTrack {
+    [self resetTransientRetryState];
     if (![self hasActivePlayer]) {
         [self loadCurrentTrack];
         return;
