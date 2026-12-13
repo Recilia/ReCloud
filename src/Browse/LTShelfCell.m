@@ -122,12 +122,14 @@ const CGFloat kHomeTileArtRatio = 104.0f / 116.0f;
         titleLabel.font = [UIFont boldSystemFontOfSize:12];
         titleLabel.numberOfLines = 2;
         titleLabel.textColor = [LTTheme text];
+        titleLabel.backgroundColor = [UIColor clearColor];
         titleLabel.text = track.title;
         [tile addSubview:titleLabel];
 
         UILabel *artistLabel = [[UILabel alloc] initWithFrame:CGRectMake(2, artH + 30, tileWidth - 4, 12)];
         artistLabel.font = [UIFont systemFontOfSize:11];
         artistLabel.textColor = [LTTheme secondaryText];
+        artistLabel.backgroundColor = [UIColor clearColor];
         artistLabel.text = track.artist.length ? track.artist : @"Unknown Artist";
         [tile addSubview:artistLabel];
 
@@ -242,12 +244,14 @@ const CGFloat kHomeTileArtRatio = 104.0f / 116.0f;
         titleLabel.font = [UIFont boldSystemFontOfSize:12];
         titleLabel.numberOfLines = 2;
         titleLabel.textColor = [LTTheme text];
+        titleLabel.backgroundColor = [UIColor clearColor];
         titleLabel.text = title;
         [tile addSubview:titleLabel];
 
         UILabel *subtitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(2, artH + 30, tileWidth - 4, 12)];
         subtitleLabel.font = [UIFont systemFontOfSize:11];
         subtitleLabel.textColor = [LTTheme secondaryText];
+        subtitleLabel.backgroundColor = [UIColor clearColor];
         subtitleLabel.text = subtitle;
         [tile addSubview:subtitleLabel];
 

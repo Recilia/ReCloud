@@ -15,6 +15,12 @@ extern NSString *const LTBrowserUserAgent;
 // mimeType, bitrate (bps), audioSampleRate, muxed.
 @property (nonatomic, copy) NSDictionary *lastFormatInfo;
 
+// The client that minted the last stream URL, plus the User-Agent its context
+// advertised. googlevideo expects the download to carry that same identity, so
+// the player echoes the UA and uses the name to skip a client whose URL 403s.
+@property (nonatomic, copy) NSString *lastStreamUserAgent;
+@property (nonatomic, copy) NSString *lastStreamClientName;
+
 - (void)searchWithQuery:(NSString *)query type:(NSString *)type
              completion:(void (^)(NSArray *items, NSError *error))completion;
 
@@ -65,6 +71,12 @@ extern NSString *const LTBrowserUserAgent;
                            completion:(void (^)(NSArray *tracks, NSError *error))completion;
 
 - (void)streamURLForVideo:(NSString *)videoId
+               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
+
+// Same, but skips one client whose previously minted URL the media server
+// refused, so a retry does not request the same dead source again.
+- (void)streamURLForVideo:(NSString *)videoId
+          excludingClient:(NSString *)excludedClient
                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
 
 - (void)trackMetadataForVideoId:(NSString *)videoId

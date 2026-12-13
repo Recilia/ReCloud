@@ -70,11 +70,20 @@
     self.tableView.tableHeaderView = [self buildBanner];
     [self.view addSubview:self.tableView];
 
-    self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(24, 190, bounds.size.width - 48, 60)];
+    CGFloat panelWidth = MIN(bounds.size.width - 64.0f, 380.0f);
+    self.emptyLabel = [[UILabel alloc] initWithFrame:CGRectMake(floorf((bounds.size.width - panelWidth) / 2.0f),
+                                                                190.0f, panelWidth, 92.0f)];
     self.emptyLabel.textAlignment = NSTextAlignmentCenter;
     self.emptyLabel.font = [UIFont systemFontOfSize:15];
-    self.emptyLabel.textColor = [LTTheme secondaryText];
+    self.emptyLabel.textColor = [LTTheme text];
     self.emptyLabel.numberOfLines = 0;
+    // A soft, see-through card instead of a flat opaque block: the page stays
+    // visible behind the message.
+    self.emptyLabel.backgroundColor = [LTTheme messageBackground];
+    self.emptyLabel.layer.cornerRadius = 12.0f;
+    self.emptyLabel.layer.borderWidth = 1.0f / [UIScreen mainScreen].scale;
+    self.emptyLabel.layer.borderColor = [LTTheme messageBorder].CGColor;
+    self.emptyLabel.clipsToBounds = YES;
     self.emptyLabel.hidden = YES;
     [self.view addSubview:self.emptyLabel];
 
@@ -95,8 +104,8 @@
     gradient.frame = banner.bounds;
     if ([LTTheme isDark]) {
         gradient.colors = @[
-            (id)[UIColor colorWithRed:0.16f green:0.03f blue:0.03f alpha:1.0f].CGColor,
-            (id)[UIColor colorWithRed:0.42f green:0.08f blue:0.08f alpha:1.0f].CGColor,
+            (id)[UIColor colorWithWhite:0.045f alpha:1.0f].CGColor,
+            (id)[UIColor colorWithWhite:0.16f alpha:1.0f].CGColor,
         ];
     } else {
         gradient.colors = @[
@@ -109,7 +118,7 @@
     UILabel *titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 20, width - 32, 30)];
     titleLabel.text = @"Welcome back.";
     titleLabel.font = [UIFont boldSystemFontOfSize:24];
-    titleLabel.textColor = [LTTheme isDark] ? [UIColor whiteColor] : [LTTheme text];
+    titleLabel.textColor = [LTTheme text];
     titleLabel.backgroundColor = [UIColor clearColor];
     self.bannerTitleLabel = titleLabel;
     [banner addSubview:titleLabel];
@@ -117,8 +126,7 @@
     UILabel *subtitleLabel = [[UILabel alloc] initWithFrame:CGRectMake(16, 54, width - 32, 16)];
     subtitleLabel.text = @"";
     subtitleLabel.font = [UIFont systemFontOfSize:13];
-    subtitleLabel.textColor = [LTTheme isDark] ? [UIColor colorWithWhite:1.0f alpha:0.75f]
-                                               : [LTTheme secondaryText];
+    subtitleLabel.textColor = [LTTheme secondaryText];
     subtitleLabel.backgroundColor = [UIColor clearColor];
     self.bannerSubtitleLabel = subtitleLabel;
     [banner addSubview:subtitleLabel];

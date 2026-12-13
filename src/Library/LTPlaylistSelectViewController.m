@@ -97,10 +97,8 @@
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:CellId];
     if (!cell) {
         cell = [[LTSimpleCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:CellId];
-        cell.backgroundColor = [LTTheme cellBackground];
-        cell.textLabel.textColor = [LTTheme text];
-        cell.detailTextLabel.textColor = [LTTheme secondaryText];
     }
+    [LTTheme styleCell:cell];
     LTLocalPlaylist *p = [self.playlists objectAtIndex:indexPath.row];
     cell.textLabel.text = p.name ?: @"Untitled";
     NSUInteger downloaded = 0;

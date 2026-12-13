@@ -46,9 +46,14 @@
             [button setTitle:[buttonTitles objectAtIndex:(NSUInteger)i] forState:UIControlStateNormal];
             button.titleLabel.font = [UIFont systemFontOfSize:17];
             if (i == destructiveIndex) {
-                [button setTitleColor:[UIColor colorWithRed:1.0f green:0.35f blue:0.35f alpha:1.0f] forState:UIControlStateNormal];
+                // Destructive rows are distinguished by weight, not colour: the
+                // app has a single neutral accent and no red anywhere.
+                [button setTitleColor:[UIColor colorWithWhite:0.95f alpha:1.0f] forState:UIControlStateNormal];
+                button.titleLabel.font = [UIFont boldSystemFontOfSize:17];
             } else {
-                [button setTitleColor:[LTTheme accent] forState:UIControlStateNormal];
+                // The sheet is a dark floating panel in both themes, so the row
+                // text stays light rather than following the page accent.
+                [button setTitleColor:[UIColor colorWithWhite:0.82f alpha:1.0f] forState:UIControlStateNormal];
             }
             button.backgroundColor = [UIColor colorWithRed:0.20f green:0.20f blue:0.20f alpha:1.0f];
             button.tag = i;

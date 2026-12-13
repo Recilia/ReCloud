@@ -190,12 +190,22 @@ static NSString *LTAuthCookieValueForName(NSString *cookieHeader, NSString *name
 }
 
 - (NSString *)cookieHeaderFromSharedStorage {
-    NSArray *cookies = [[NSHTTPCookieStorage sharedHTTPCookieStorage] cookies];
+    // NSHTTPCookieStorage (and NSHTTPCookie) moved from Foundation to CFNetwork
+    // with the iOS 7 SDK. Built against a newer SDK, a direct class reference is
+    // a strong dyld import bound to CFNetwork, so on iOS 6 — where the class is
+    // in Foundation — dyld aborts with "Symbol not found" before main() runs.
+    // Look the class up by name so the import never exists; iOS 6 has it.
+    Class storageClass = NSClassFromString(@"NSHTTPCookieStorage");
+    id storage = [(id)storageClass sharedHTTPCookieStorage];
+    if (![storage respondsToSelector:@selector(cookies)]) return nil;
+    NSArray *cookies = [storage cookies];
     NSMutableArray *pairs = [NSMutableArray array];
     for (NSHTTPCookie *cookie in cookies) {
-        if (![LTAuthCookieWhitelist() containsObject:cookie.name]) continue;
-        if (!cookie.name.length || !cookie.value.length) continue;
-        [pairs addObject:[NSString stringWithFormat:@"%@=%@", cookie.name, cookie.value]];
+        NSString *name = cookie.name;
+        NSString *value = cookie.value;
+        if (![LTAuthCookieWhitelist() containsObject:name]) continue;
+        if (!name.length || !value.length) continue;
+        [pairs addObject:[NSString stringWithFormat:@"%@=%@", name, value]];
     }
     if (!pairs.count) return nil;
     // Sorted so the same cookie set always reads the same way; callers use

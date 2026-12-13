@@ -89,6 +89,12 @@
         if (defaultIndex == NSNotFound) defaultIndex = 0;
         self.segControl = [[UISegmentedControl alloc] initWithItems:@[@"Songs", @"Videos", @"Albums", @"Artists"]];
         self.segControl.selectedSegmentIndex = (NSInteger)defaultIndex;
+        // One neutral accent: dark grey on white, raised grey on black. No
+        // system-blue control tint anywhere in the app.
+        BOOL dark = [LTTheme isDark];
+        self.segControl.tintColor = dark ? [LTTheme fill] : [LTTheme accent];
+        [self.segControl setTitleTextAttributes:@{UITextAttributeTextColor: dark ? [LTTheme text] : [UIColor whiteColor]}
+                                       forState:UIControlStateNormal];
         [self.segControl addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];
         self.segControl.frame = CGRectMake(8, 50, bounds.size.width - 16, 32);
         self.segControl.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
@@ -137,8 +143,11 @@
     if (searchMode) {
         UIFont *font = (width < 360.0f) ? [UIFont boldSystemFontOfSize:9]
                                         : [UIFont boldSystemFontOfSize:11];
-        [self.segControl setTitleTextAttributes:@{UITextAttributeFont: font}
-                                       forState:UIControlStateNormal];
+        BOOL dark = [LTTheme isDark];
+        [self.segControl setTitleTextAttributes:@{
+            UITextAttributeFont: font,
+            UITextAttributeTextColor: dark ? [LTTheme text] : [UIColor whiteColor]
+        } forState:UIControlStateNormal];
         self.segControl.frame = CGRectMake(8, 50, width - 16, 32);
         self.searchBar.frame = CGRectMake(0, 0, width, 44);
     }
@@ -191,6 +200,15 @@
         self.searchBar.barTintColor = dark ? [LTTheme background] : [UIColor whiteColor];
     }
     self.searchBar.tintColor = [LTTheme accent];
+    // The black bar style still draws a light field inside; recolour the
+    // text field itself so no white block remains in dark mode.
+    for (UIView *sub in self.searchBar.subviews) {
+        for (UIView *child in sub.subviews) {
+            if ([child isKindOfClass:[UITextField class]]) {
+                child.backgroundColor = dark ? [LTTheme fill] : [UIColor whiteColor];
+            }
+        }
+    }
 }
 
 - (BOOL)isPlaylistsMode {

@@ -37,7 +37,7 @@ import deb_to_ipa  # noqa: E402
 
 TOOLCHAIN = Path(os.environ.get("THEOS", "/opt/theos")) / "toolchain" / "linux" / "iphone" / "bin"
 LIPO = TOOLCHAIN / "lipo"
-EXECUTABLE = "ReinMusic"
+EXECUTABLE = "ReCloud"
 
 # armv7 deployment target and the SDK it was actually built against.
 MIN_OS = "6.0"
@@ -57,12 +57,12 @@ def default_deb() -> Path:
 
 
 def legacy_ipa_name(deb: Path) -> str:
-    # com.legacymusic.app_10-9+debug_iphoneos-arm.deb -> ReinMusic-10-9-legacy.ipa
+    # com.legacymusic.app_10-9+debug_iphoneos-arm.deb -> ReCloud-10-9-legacy.ipa
     stem = deb.stem
     if "_" in stem:
         stem = stem.split("_", 1)[1]
     version = stem.split("+", 1)[0]
-    return f"ReinMusic-{version}-legacy.ipa"
+    return f"ReCloud-{version}-legacy.ipa"
 
 
 def build_legacy_ipa(deb: Path, out: Path) -> Path:

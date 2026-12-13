@@ -198,6 +198,11 @@
     }
     LTPlayerController *controller = [LTPlayerController sharedController];
     LTTrack *track = [[controller queue] objectAtIndex:(NSUInteger)indexPath.row];
+    // iOS 6 keeps a white label view behind the title; clear it so the queue
+    // text never sits on a white rectangle.
+    cell.contentView.backgroundColor = [UIColor clearColor];
+    cell.textLabel.backgroundColor = [UIColor clearColor];
+    cell.detailTextLabel.backgroundColor = [UIColor clearColor];
     NSInteger idx = (NSInteger)indexPath.row;
     if (idx == controller.currentIndex) {
         cell.imageView.image = [self scaledIcon:[LTGraphics glyphIcon:0xF04B

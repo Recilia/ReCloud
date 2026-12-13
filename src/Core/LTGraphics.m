@@ -248,12 +248,13 @@ static NSString *LTLucideNameForFAGlyph(unichar glyph) {
 }
 
 + (UIImage *)checkmarkIcon {
-    UIImage *lucide = [LTLucideIcons iconNamed:@"check" size:30.0f color:[UIColor colorWithRed:0.20f green:0.72f blue:0.30f alpha:1.0f]];
+    UIColor *checkColor = [LTTheme accent];
+    UIImage *lucide = [LTLucideIcons iconNamed:@"check" size:30.0f color:checkColor];
     if (lucide) return lucide;
-    UIImage *glyph = [self coloredGlyphIcon:0xF00C color:[UIColor colorWithRed:0.20f green:0.72f blue:0.30f alpha:1.0f]];
+    UIImage *glyph = [self coloredGlyphIcon:0xF00C color:checkColor];
     if (glyph) return glyph;
     return [self iconWithDrawing:^(CGContextRef ctx) {
-        [[UIColor colorWithRed:0.20f green:0.72f blue:0.30f alpha:1.0f] setStroke];
+        [checkColor setStroke];
         UIBezierPath *check = [UIBezierPath bezierPath];
         [check moveToPoint:CGPointMake(6, 16)];
         [check addLineToPoint:CGPointMake(13, 23)];

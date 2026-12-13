@@ -18,6 +18,7 @@
         _titleLabel = [[UILabel alloc] initWithFrame:CGRectMake(LT_PADDING, 162, width - LT_PADDING * 2, 20)];
         _titleLabel.textAlignment = NSTextAlignmentCenter;
         _titleLabel.font = [UIFont boldSystemFontOfSize:17];
+        _titleLabel.textColor = [LTTheme text];
         _titleLabel.backgroundColor = [UIColor clearColor];
         [self addSubview:_titleLabel];
 

@@ -125,8 +125,8 @@ def main() -> None:
 
     version = version_of(rootful)
     short = version.split("+", 1)[0]
-    modern = ROOT / f"ReinMusic-{short}.ipa"
-    legacy = ROOT / f"ReinMusic-{short}-legacy.ipa"
+    modern = ROOT / f"ReCloud-{short}.ipa"
+    legacy = ROOT / f"ReCloud-{short}-legacy.ipa"
     rootless = ROOT / "packages" / f"{make_rootless_deb.PACKAGE}_{version}_iphoneos-arm64.deb"
 
     print(f"\n==> Release {version}\n")
@@ -134,15 +134,15 @@ def main() -> None:
     # (label, built path, description, name used inside versions/<version>/)
     rel = version.split("-", 1)[0]  # "10-9+debug" -> "10" -> r10 in file names
     built = [("rootful deb ", rootful, "iphoneos-arm, armv7+arm64, iOS 6+",
-              f"ReinMusic-r{rel}-rootful.deb")]
+              f"ReCloud-r{rel}-rootful.deb")]
 
     if not args.skip_ipas:
         make_modern_ipa.build_modern_ipa(rootful, modern)
         built.append(("modern ipa  ", modern, "arm64, iOS 11+, sdk 14.0",
-                      f"ReinMusic-r{rel}-64bit.ipa"))
+                      f"ReCloud-r{rel}-64bit.ipa"))
         make_legacy_ipa.build_legacy_ipa(rootful, legacy)
         built.append(("legacy ipa  ", legacy, "armv7, iOS 6+",
-                      f"ReinMusic-r{rel}-32bit.ipa"))
+                      f"ReCloud-r{rel}-32bit.ipa"))
 
     if not args.skip_debs:
         # The rootless payload must be the modern (letterbox-fixed) app, so
@@ -152,7 +152,7 @@ def main() -> None:
             source = make_rootless_deb.default_ipa()
         make_rootless_deb.build_rootless_deb(source, rootless, version)
         built.append(("rootless deb", rootless, "iphoneos-arm64, /var/jb, iOS 15+",
-                      f"ReinMusic-r{rel}-rootless.deb"))
+                      f"ReCloud-r{rel}-rootless.deb"))
 
     print("\n==> Artifacts")
     for label, path, note, archive_name in built:

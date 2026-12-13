@@ -2,6 +2,7 @@
 #import "LTPlaylistStore.h"
 #import "LTAuth.h"
 #import "LTLog.h"
+#import "LTHTTPCompat.h"
 #import <CommonCrypto/CommonDigest.h>
 
 NSString *const LTAPIKey = @"AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
@@ -258,7 +259,7 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     NSString *urlString = [NSString stringWithFormat:@"https://%@/youtubei/v1/%@?key=%@&prettyPrint=false",
                            host, path, LTAPIKey];
     NSURL *url = [NSURL URLWithString:urlString];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:url
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setHTTPMethod:@"POST"];
@@ -301,10 +302,9 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     // caller already expected to run. Passing [NSOperationQueue mainQueue] here
     // put all of that on the main thread, so a large feed response stalled the
     // interface for tens of milliseconds on an iPhone 4S.
-    [NSURLConnection sendAsynchronousRequest:request queue:LTJSONParseQueue()
+    [LTConnectionClass() sendAsynchronousRequest:request queue:LTJSONParseQueue()
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
-        NSInteger statusCode = [response isKindOfClass:[NSHTTPURLResponse class]]
-                             ? [(NSHTTPURLResponse *)response statusCode] : 0;
+        NSInteger statusCode = LTHTTPStatusCode(response);
         NSString *bodyText = data.length ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
         NSError *error = connectionError;
         id obj = nil;
@@ -356,6 +356,39 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
         @"osName": @"iPhone",
         @"osVersion": @"18.3.2.22D82",
         @"userAgent": @"com.google.ios.youtube/21.26.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    }];
+    return @{@"client": client};
+}
+
+// YouTube's producer client still hands back plain HTTPS audio/video URLs
+// (mp4a/H.264) instead of SABR-only data, and it does not require a PO token.
+// It is the only reliable direct-stream client left for this app.
+- (NSDictionary *)iosProducerContext {
+    NSMutableDictionary *client = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"clientName": @"IOS_PRODUCER",
+        @"clientVersion": @"0.147.945",
+        @"hl": @"en",
+        @"deviceMake": @"Apple",
+        @"deviceModel": @"iPhone16,2",
+        @"osName": @"iPhone",
+        @"osVersion": @"18.3.2.22D82",
+        @"userAgent": @"com.google.ios.youtubeproducer/0.147.945 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+    }];
+    return @{@"client": client};
+}
+
+// Vision Pro client: direct HTTPS formats without a PO token, kept as a
+// fallback in case IOS_PRODUCER is ever refused.
+- (NSDictionary *)visionOSContext {
+    NSMutableDictionary *client = [NSMutableDictionary dictionaryWithDictionary:@{
+        @"clientName": @"VISIONOS",
+        @"clientVersion": @"1.02",
+        @"hl": @"en",
+        @"deviceMake": @"Apple",
+        @"deviceModel": @"RealityDevice17,1",
+        @"osName": @"visionOS",
+        @"osVersion": @"26.5.23O471",
+        @"userAgent": @"Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Safari/605.1.15",
     }];
     return @{@"client": client};
 }
@@ -1146,46 +1179,72 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
 
 - (void)streamURLForVideo:(NSString *)videoId
                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    [self streamURLForVideo:videoId excludingClient:nil completion:completion];
+}
+
+// The media server refusing a URL means that client's formats are unusable for
+// this video, so a retry can ask again while skipping the client that failed
+// instead of buying the same dead URL a second time.
+- (void)streamURLForVideo:(NSString *)videoId
+          excludingClient:(NSString *)excludedClient
+               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
     if (!videoId.length) {
         if (completion) completion(nil, NO, 0, [self errorWithCode:1 message:@"Missing video id"]);
         return;
     }
+    // IOS_PRODUCER and VISIONOS still hand back plain HTTPS audio/video URLs
+    // that play without a PO token. IOS and ANDROID want one for GVS, and
+    // ANDROID_VR now 403s without it, so those only follow as last resorts.
+    NSArray *allClients = @[
+        @{ @"name": @"IOS_PRODUCER", @"context": [self iosProducerContext] },
+        @{ @"name": @"VISIONOS",     @"context": [self visionOSContext] },
+        @{ @"name": @"IOS",          @"context": [self iosContext] },
+        @{ @"name": @"ANDROID_VR",   @"context": [self androidVRContext] },
+        @{ @"name": @"ANDROID",      @"context": [self androidContext] },
+    ];
+    NSMutableArray *clients = [NSMutableArray array];
+    for (NSDictionary *candidate in allClients) {
+        if (excludedClient.length && [[candidate objectForKey:@"name"] isEqualToString:excludedClient]) continue;
+        [clients addObject:candidate];
+    }
+    if (!clients.count) clients = [NSMutableArray arrayWithArray:allClients];
+    [self tryStreamClients:clients index:0 videoId:videoId lastError:nil completion:completion];
+}
+
+- (void)tryStreamClients:(NSArray *)clients
+                   index:(NSUInteger)index
+                 videoId:(NSString *)videoId
+               lastError:(NSError *)lastError
+              completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    if (index >= clients.count) {
+        NSString *msg = [NSString stringWithFormat:@"All playback sources failed.\nLast error: %@",
+                         lastError.localizedDescription ?: @"unknown"];
+        if (completion) completion(nil, NO, 0, [self errorWithCode:2 message:msg]);
+        return;
+    }
+    NSDictionary *client = [clients objectAtIndex:index];
+    NSString *clientName = [client objectForKey:@"name"];
+    NSDictionary *context = [client objectForKey:@"context"];
+    LTLog(@"STREAM trying %@ for %@", clientName, videoId);
+
     __weak LTYouTubeClient *weakSelf = self;
-    // ANDROID first: it is the only client whose stream URLs googlevideo
-    // still accepts (ANDROID_VR URLs now 403 from PO-token enforcement, and
-    // IOS only returns URL-less SABR formats). VR stays as a later fallback.
-    [self fetchStreamURLWithContext:[self androidContext]
-                         clientName:@"ANDROID"
+    [self fetchStreamURLWithContext:context
+                         clientName:clientName
                             videoId:videoId
-                         completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *androidError) {
+                         completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *error) {
+        LTYouTubeClient *strongSelf = weakSelf;
+        if (!strongSelf) return;
         if (streamURL.length) {
             if (completion) completion(streamURL, muxed, kbps, nil);
             return;
         }
-        LTLog(@"STREAM falling back to ANDROID_VR client for %@", videoId);
-        [weakSelf fetchStreamURLWithContext:[weakSelf androidVRContext]
-                                 clientName:@"ANDROID_VR"
-                                    videoId:videoId
-                                 completion:^(NSString *vrURL, BOOL vrMuxed, NSInteger vrKbps, NSError *vrError) {
-            if (vrURL.length) {
-                if (completion) completion(vrURL, vrMuxed, vrKbps, nil);
-                return;
-            }
-            LTLog(@"STREAM falling back to IOS client for %@", videoId);
-            [weakSelf fetchStreamURLWithContext:[weakSelf iosContext]
-                                     clientName:@"IOS"
-                                        videoId:videoId
-                                     completion:^(NSString *iosURL, BOOL iosMuxed, NSInteger iosKbps, NSError *iosError) {
-                if (iosURL.length) {
-                    if (completion) completion(iosURL, iosMuxed, iosKbps, nil);
-                    return;
-                }
-                NSError *last = iosError ?: vrError ?: androidError;
-                NSString *msg = [NSString stringWithFormat:@"All playback sources failed.\nLast error: %@",
-                                 last.localizedDescription ?: @"unknown"];
-                if (completion) completion(nil, NO, 0, [weakSelf errorWithCode:2 message:msg]);
-            }];
-        }];
+        LTLog(@"STREAM %@ failed for %@: %@", clientName, videoId,
+              error.localizedDescription ?: @"no stream");
+        [strongSelf tryStreamClients:clients
+                               index:index + 1
+                             videoId:videoId
+                           lastError:error ?: lastError
+                          completion:completion];
     }];
 }
 
@@ -1265,6 +1324,10 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
                 @"audioSampleRate": [best objectForKey:@"audioSampleRate"] ?: @"",
                 @"muxed": @(muxed),
             };
+            // Remember which client and User-Agent produced this URL: the
+            // download must echo both or googlevideo answers 403.
+            self.lastStreamClientName = clientName;
+            self.lastStreamUserAgent = LTPath(context, @"client", @"userAgent", nil);
             LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@", clientName, [[best objectForKey:@"itag"] intValue], (int)kbps, muxed, videoId, hasN, url);
             if (completion) completion(url, muxed, kbps, nil);
         } else {
@@ -1393,11 +1456,11 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
 - (void)loadCaptionTracksFromWatchPage:(NSString *)videoId
                              completion:(void (^)(NSString *captionURL, NSError *error))completion {
     NSString *urlString = [NSString stringWithFormat:@"https://www.youtube.com/watch?v=%@", videoId];
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
-    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+    [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         if (connectionError || !data.length) {
             LTLog(@"LYRICS watch page fetch error videoId=%@ err=%@", videoId, connectionError ?: @"no-data");
@@ -1516,11 +1579,11 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
     if ([urlString rangeOfString:@"fmt="].location == NSNotFound) {
         requestURL = [urlString stringByAppendingString:[NSString stringWithFormat:@"%@fmt=1", connector]];
     }
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:requestURL]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:requestURL]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
-    [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+    [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                            completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
         if (connectionError) {
             if (completion) completion(nil, connectionError);
@@ -2003,7 +2066,7 @@ static UIImage *LTTrimmedArtworkImage(UIImage *image, BOOL allowCenterCrop) {
                diskPath:(NSString *)diskPath
               cacheKey:(NSString *)cacheKey
              completion:(void (^)(UIImage *image))completion {
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
                                                             cachePolicy:NSURLRequestReturnCacheDataElseLoad
                                                         timeoutInterval:30.0];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
@@ -2044,15 +2107,20 @@ static UIImage *LTTrimmedArtworkImage(UIImage *image, BOOL allowCenterCrop) {
         });
     };
 
-    // Use NSURLSession on iOS 7+ (NSURLConnection is deprecated and silently fails on iOS 10+)
-    if (NSClassFromString(@"NSURLSession")) {
-        NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:request
+    // Use NSURLSession on iOS 7+ (NSURLConnection is deprecated and silently fails on iOS 10+).
+    // The class is resolved by name so it stays an optional (weak) dependency:
+    // a direct [NSURLSession ...] reference is a strong dyld import that aborts
+    // the launch on iOS 6 before this branch can run.
+    Class sessionClass = NSClassFromString(@"NSURLSession");
+    if (sessionClass) {
+        id session = [sessionClass sharedSession];
+        NSURLSessionDataTask *task = [session dataTaskWithRequest:request
             completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
                 handleResponse(data, error);
             }];
         [task resume];
     } else {
-        [NSURLConnection sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
+        [LTConnectionClass() sendAsynchronousRequest:request queue:[NSOperationQueue mainQueue]
                                completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
             handleResponse(data, connectionError);
         }];

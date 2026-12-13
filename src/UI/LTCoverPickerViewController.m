@@ -94,15 +94,13 @@
     UITableViewCell *cell = [tableView dequeueReusableCellWithIdentifier:kCellIdentifier];
     if (!cell) {
         cell = [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleValue1 reuseIdentifier:kCellIdentifier];
-        cell.backgroundColor = [LTTheme cellBackground];
-        cell.textLabel.textColor = [LTTheme text];
-        cell.detailTextLabel.textColor = [LTTheme secondaryText];
         cell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         cell.selectionStyle = UITableViewCellSelectionStyleGray;
         UIView *bg = [[UIView alloc] init];
         bg.backgroundColor = [LTTheme fill];
         cell.selectedBackgroundView = bg;
     }
+    [LTTheme styleCell:cell];
     LTAlbumEntry *entry = [self.albums objectAtIndex:(NSUInteger)indexPath.row];
     cell.textLabel.text = entry.name;
     cell.detailTextLabel.text = [NSString stringWithFormat:@"%d photos", (int)entry.count];
@@ -258,8 +256,12 @@
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:albumList];
     BOOL dark = [LTTheme isDark];
     nav.navigationBar.barStyle = dark ? UIBarStyleBlack : UIBarStyleDefault;
-    nav.navigationBar.translucent = NO;
-    nav.navigationBar.barTintColor = [LTTheme background];
+    if ([nav.navigationBar respondsToSelector:@selector(setTranslucent:)]) {
+        nav.navigationBar.translucent = NO;
+    }
+    if ([nav.navigationBar respondsToSelector:@selector(setBarTintColor:)]) {
+        nav.navigationBar.barTintColor = [LTTheme background];
+    }
     nav.navigationBar.tintColor = dark ? [LTTheme text] : [LTTheme accent];
     nav.navigationBar.titleTextAttributes = @{UITextAttributeTextColor: [LTTheme text]};
     [viewController presentViewController:nav animated:YES completion:nil];

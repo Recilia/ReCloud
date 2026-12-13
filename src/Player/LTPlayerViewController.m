@@ -214,10 +214,10 @@ static BOOL sHasShownSwipeHint = NO;
     [self.nextButton addTarget:self action:@selector(nextTapped:) forControlEvents:UIControlEventTouchUpInside];
     [self.mainPane addSubview:self.nextButton];
 
-    self.shuffleButton = [self makeIconButton:@"IcoShuffle" selectedImage:@"IcoShuffleBlue" action:@selector(shuffleTapped:)];
+    self.shuffleButton = [self makeIconButton:@"IcoShuffle" selectedImage:@"IcoShuffle" action:@selector(shuffleTapped:)];
     [self.mainPane addSubview:self.shuffleButton];
 
-    self.repeatButton = [self makeIconButton:@"IcoRepeat" selectedImage:@"IcoRepeatBlue" action:@selector(repeatTapped:)];
+    self.repeatButton = [self makeIconButton:@"IcoRepeat" selectedImage:@"IcoRepeat" action:@selector(repeatTapped:)];
     [self.mainPane addSubview:self.repeatButton];
 
     // Sits under every transport key, so the glyphs stay crisp on top of it.
@@ -230,7 +230,7 @@ static BOOL sHasShownSwipeHint = NO;
     // Halo for the held key. A soft accent tint rather than white, because the
     // row is already a white pill and a white glow on white would be invisible.
     self.pressGlow = [[UIView alloc] initWithFrame:CGRectZero];
-    self.pressGlow.backgroundColor = [UIColor colorWithRed:0.42f green:0.62f blue:0.95f alpha:0.30f];
+    self.pressGlow.backgroundColor = [UIColor colorWithWhite:0.0f alpha:0.12f];
     self.pressGlow.userInteractionEnabled = NO;
     self.pressGlow.hidden = YES;
     [self.mainPane insertSubview:self.pressGlow belowSubview:self.prevButton];
@@ -1639,11 +1639,11 @@ static BOOL sHasShownSwipeHint = NO;
         UIImage *repeatOneSelected = [LTGraphics repeatOneIconOfSize:smallGlyph color:highlighted];
         if (!repeatNormal) {
             repeatNormal = [UIImage imageNamed:@"IcoRepeat"];
-            repeatSelected = [UIImage imageNamed:@"IcoRepeatBlue"];
+            repeatSelected = repeatNormal;
         }
         if (!repeatOneNormal) {
             repeatOneNormal = [UIImage imageNamed:@"IcoRepeatOne"];
-            repeatOneSelected = [UIImage imageNamed:@"IcoRepeatOneBlue"];
+            repeatOneSelected = repeatOneNormal;
         }
         BOOL repeatOne = (controller.repeatMode == LTRepeatModeOne);
         [self.repeatButton setImage:(repeatOne ? repeatOneNormal : repeatNormal) forState:UIControlStateNormal];
@@ -2003,6 +2003,11 @@ static BOOL sHasShownSwipeHint = NO;
     }
     LTPlayerController *controller = [LTPlayerController sharedController];
     LTTrack *track = [[controller queue] objectAtIndex:(NSUInteger)indexPath.row];
+    // iOS 6 keeps a white label view behind the title; clear it so the queue
+    // text never sits on a white rectangle.
+    cell.contentView.backgroundColor = [UIColor clearColor];
+    cell.textLabel.backgroundColor = [UIColor clearColor];
+    cell.detailTextLabel.backgroundColor = [UIColor clearColor];
     NSInteger idx = (NSInteger)indexPath.row;
     cell.imageView.image = nil;
     if (idx == controller.currentIndex) {

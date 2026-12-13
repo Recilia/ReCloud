@@ -115,7 +115,15 @@ static const NSTimeInterval LTSyncIdleTimeout = 120.0;
 // Runs on _netThread.
 - (void)publishServiceLoop {
     @autoreleasepool {
-        NSNetService *service = [[NSNetService alloc] initWithDomain:@"" type:[self serviceType] name:@"" port:(NSInteger)_port];
+        // NSNetService is linked out of CFNetwork by the iOS 9.3 SDK. On iOS 6
+        // it may only be exported by Foundation, so resolve it by name instead
+        // of letting dyld abort the launch (see LTHTTPCompat.h).
+        Class serviceClass = NSClassFromString(@"NSNetService");
+        if (!serviceClass) {
+            LTLog(@"SYNC NSNetService unavailable; not publishing");
+            return;
+        }
+        NSNetService *service = [[serviceClass alloc] initWithDomain:@"" type:[self serviceType] name:@"" port:(NSInteger)_port];
         service.delegate = self;
         _service = service;
         [service scheduleInRunLoop:[NSRunLoop currentRunLoop] forMode:NSDefaultRunLoopMode];

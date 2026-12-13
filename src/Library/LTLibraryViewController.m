@@ -56,10 +56,13 @@ typedef NS_ENUM(NSInteger, LTLibrarySegment) {
 
     CGFloat tableY = 42.0f;
 
+    BOOL dark = [LTTheme isDark];
     UIFont *font = (width < 360.0f) ? [UIFont boldSystemFontOfSize:9]
                                     : [UIFont boldSystemFontOfSize:11];
-    [self.segControl setTitleTextAttributes:@{UITextAttributeFont: font}
-                                   forState:UIControlStateNormal];
+    [self.segControl setTitleTextAttributes:@{
+        UITextAttributeFont: font,
+        UITextAttributeTextColor: dark ? [LTTheme text] : [UIColor whiteColor]
+    } forState:UIControlStateNormal];
 
     self.segControl.frame = CGRectMake(8, 6, width - 28, 30);
     self.tableView.frame = CGRectMake(0, tableY, width, bounds.size.height - tableY);
@@ -80,8 +83,12 @@ typedef NS_ENUM(NSInteger, LTLibrarySegment) {
     CGRect bounds = self.view.bounds;
     self.segControl = [[UISegmentedControl alloc] initWithItems:@[@"Playlists", @"Songs", @"Artists", @"Albums"]];
     self.segControl.selectedSegmentIndex = 0;
-    [self.segControl setTitleTextAttributes:@{UITextAttributeFont: [UIFont boldSystemFontOfSize:11]}
-                                   forState:UIControlStateNormal];
+    BOOL dark = [LTTheme isDark];
+    self.segControl.tintColor = dark ? [LTTheme fill] : [LTTheme accent];
+    [self.segControl setTitleTextAttributes:@{
+        UITextAttributeTextColor: dark ? [LTTheme text] : [UIColor whiteColor],
+        UITextAttributeFont: [UIFont boldSystemFontOfSize:11]
+    } forState:UIControlStateNormal];
     [self.segControl addTarget:self action:@selector(segmentChanged:) forControlEvents:UIControlEventValueChanged];
     self.segControl.frame = CGRectMake(8, 6, bounds.size.width - 16, 30);
     self.segControl.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin | UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;

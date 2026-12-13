@@ -1,6 +1,7 @@
 #import "LTPlaylistStore.h"
 #import "LTYouTubeClient.h"
 #import "LTLog.h"
+#import "LTHTTPCompat.h"
 #import <UIKit/UIKit.h>
 
 #define kLTListenedSongIDsKey @"LTListenedSongIDs2"
@@ -135,8 +136,10 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 - (void)loadPlaylists {
     NSArray *plist = [NSArray arrayWithContentsOfFile:[self playlistsFilePath]];
     if (![plist isKindOfClass:[NSArray class]]) return;
-    for (NSDictionary *dict in plist) {
-        LTLocalPlaylist *playlist = [LTLocalPlaylist playlistWithDictionary:dict];
+    for (id item in plist) {
+        // A hand-edited or half-written plist must not crash the launch.
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        LTLocalPlaylist *playlist = [LTLocalPlaylist playlistWithDictionary:(NSDictionary *)item];
         if (playlist.identifier.length) [_playlists addObject:playlist];
     }
     LTLog(@"STORE loaded %d playlists", (int)self.playlists.count);
@@ -164,7 +167,12 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 - (void)loadArtistAvatars {
     NSDictionary *plist = [NSDictionary dictionaryWithContentsOfFile:[self artistAvatarsFilePath]];
     if ([plist isKindOfClass:[NSDictionary class]]) {
-        [_artistAvatarURLs addEntriesFromDictionary:plist];
+        for (id key in plist) {
+            id value = [plist objectForKey:key];
+            if ([key isKindOfClass:[NSString class]] && [value isKindOfClass:[NSString class]]) {
+                [_artistAvatarURLs setObject:value forKey:key];
+            }
+        }
     }
     LTLog(@"STORE loaded %d artist avatars", (int)_artistAvatarURLs.count);
 }
@@ -198,8 +206,9 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 - (void)loadLibrary {
     NSArray *plist = [NSArray arrayWithContentsOfFile:[self libraryFilePath]];
     if (![plist isKindOfClass:[NSArray class]]) return;
-    for (NSDictionary *dict in plist) {
-        LTTrack *track = [LTTrack trackWithDictionary:dict];
+    for (id item in plist) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        LTTrack *track = [LTTrack trackWithDictionary:(NSDictionary *)item];
         if (track.videoId.length) [_libraryTracks addObject:track];
     }
     LTLog(@"STORE loaded %d library tracks", (int)self.libraryTracks.count);
@@ -403,8 +412,9 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
     NSArray *plist = [NSArray arrayWithContentsOfFile:[self recentsFilePath]];
     NSMutableArray *tracks = [NSMutableArray array];
     if ([plist isKindOfClass:[NSArray class]]) {
-        for (NSDictionary *dict in plist) {
-            LTTrack *track = [LTTrack trackWithDictionary:dict];
+        for (id item in plist) {
+            if (![item isKindOfClass:[NSDictionary class]]) continue;
+            LTTrack *track = [LTTrack trackWithDictionary:(NSDictionary *)item];
             if (track.videoId.length) [tracks addObject:track];
         }
     }
@@ -703,13 +713,14 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 - (void)loadDownloadQueue {
     NSArray *plist = [NSArray arrayWithContentsOfFile:[self downloadQueueFilePath]];
     if (![plist isKindOfClass:[NSArray class]]) return;
-    for (NSDictionary *dict in plist) {
-        LTTrack *track = [LTTrack trackWithDictionary:dict];
+    for (id item in plist) {
+        if (![item isKindOfClass:[NSDictionary class]]) continue;
+        LTTrack *track = [LTTrack trackWithDictionary:(NSDictionary *)item];
         if (!track.videoId.length) continue;
         if ([self existingLocalFilePathForVideoId:track.videoId]) continue; // already on disk
-        LTDownloadItem *item = [[LTDownloadItem alloc] init];
-        item.track = track;
-        [self.downloadQueue addObject:item];
+        LTDownloadItem *queueItem = [[LTDownloadItem alloc] init];
+        queueItem.track = track;
+        [self.downloadQueue addObject:queueItem];
     }
     LTLog(@"STORE loaded %d pending downloads", (int)self.downloadQueue.count);
 }
@@ -908,7 +919,7 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
         [self finishDownloads];
         return;
     }
-    LTDownloadItem *item = self.downloadQueue.firstObject;
+    LTDownloadItem *item = self.downloadQueue.count ? [self.downloadQueue objectAtIndex:0] : nil;
     if (!item) {
         [self finishDownloads];
         return;
@@ -958,14 +969,14 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 }
 
 - (void)startDownloadURL:(NSString *)urlString videoId:(NSString *)videoId {
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
                                                             cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                         timeoutInterval:120.0];
     [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
     [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
     self.downloadData = [NSMutableData data];
     self.downloadHTTPStatus = 0;
-    self.downloadConnection = [[NSURLConnection alloc] initWithRequest:request delegate:self startImmediately:YES];
+    self.downloadConnection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:YES];
     LTLog(@"STORE DL start %@", videoId);
 }
 
@@ -1124,7 +1135,7 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     [self.downloadData setLength:0];
-    NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
+    NSHTTPURLResponse *http = LTHTTPResponse(response);
     LTLog(@"STORE DL_RESPONSE status=%d expected=%lld", (int)[http statusCode], [response expectedContentLength]);
     self.downloadHTTPStatus = [http statusCode];
 }

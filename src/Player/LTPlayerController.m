@@ -2,12 +2,54 @@
 #import "LTYouTubeClient.h"
 #import "LTPlaylistStore.h"
 #import "LTLog.h"
+#import "LTHTTPCompat.h"
 #import <MediaPlayer/MediaPlayer.h>
 
 NSString *const LTPlayerTrackDidChangeNotification = @"LTPlayerTrackDidChangeNotification";
 NSString *const LTPlayerStateDidChangeNotification = @"LTPlayerStateDidChangeNotification";
 NSString *const LTPlayerDidFinishQueueNotification = @"LTPlayerDidFinishQueueNotification";
 NSString *const LTPlayerQueueDidChangeNotification = @"LTPlayerQueueDidChangeNotification";
+
+// MPNowPlayingInfoPropertyPlaybackQueueIndex/Count are iOS 7 additions. They
+// are plain string constants, but referencing the framework symbols makes dyld
+// bind them eagerly at launch even on iOS 6, where they do not exist, so the
+// app dies before main with no crash log. The documented string values are
+// stable, so use them directly and keep the armv7 build launchable on iOS 6.
+static NSString *const kLTNowPlayingQueueIndexKey = @"MPNowPlayingInfoPropertyPlaybackQueueIndex";
+static NSString *const kLTNowPlayingQueueCountKey = @"MPNowPlayingInfoPropertyPlaybackQueueCount";
+
+// MPMediaItemArtwork gained -initWithImage: in iOS 10. The class itself goes
+// back to iOS 5, so dyld is happy, but on iOS 6-9 the only way in is the old
+// subclass-and-override--imageWithSize: route. Sending -initWithImage: there is
+// an unrecognized selector, raised inside the artwork download completion, so
+// it killed the app the moment a playing track's cover arrived. Declared here
+// rather than imported so the iOS 9.3 armv7 SDK still compiles; it is only sent
+// when the class says it understands it.
+@interface MPMediaItemArtwork (LTImageInit)
+- (instancetype)initWithImage:(UIImage *)image;
+@end
+
+@interface LTArtworkItem : MPMediaItemArtwork
+@property (nonatomic, strong) UIImage *artworkImage;
+@end
+
+@implementation LTArtworkItem
+- (UIImage *)imageWithSize:(CGSize)size { return self.artworkImage; }
+@end
+
+static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
+    if (!image) return nil;
+    if ([MPMediaItemArtwork instancesRespondToSelector:@selector(initWithImage:)]) {
+        return [[MPMediaItemArtwork alloc] initWithImage:image];
+    }
+    // Modern SDKs mark MPMediaItemArtwork's -init NS_UNAVAILABLE (it is not
+    // meant to be instantiated directly), but the legacy path is exactly a bare
+    // instance that overrides -imageWithSize:, and -alloc alone leaves every
+    // ivar zeroed on iOS 6-9, so nothing is skipped.
+    LTArtworkItem *artwork = [LTArtworkItem alloc];
+    artwork.artworkImage = image;
+    return artwork;
+}
 
 @interface LTPlayerController () <NSURLConnectionDataDelegate, AVAudioPlayerDelegate>
 @property (nonatomic, strong) AVAudioPlayer *audioPlayer;
@@ -27,6 +69,11 @@ NSString *const LTPlayerQueueDidChangeNotification = @"LTPlayerQueueDidChangeNot
 @property (nonatomic, strong) NSMutableData *streamData;
 @property (nonatomic, copy) NSString *streamVideoId;
 @property (nonatomic, assign) NSInteger streamHTTPStatus;
+// Full size of the track as announced by Content-Range/Content-Length; a body
+// that stops before this is a truncated download, not a playable file.
+@property (nonatomic, assign) long long streamExpectedBytes;
+// The client whose URL last 403'd, so the retry skips it.
+@property (nonatomic, copy) NSString *excludedStreamClient;
 @property (nonatomic, assign) NSInteger audioBitrateKbps;
 @property (nonatomic, strong) NSTimer *statsTimer;
 @property (nonatomic, assign) NSTimeInterval statsBaseTime;
@@ -510,8 +557,8 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     }
     [info setObject:@([self playerCurrentTime]) forKey:MPNowPlayingInfoPropertyElapsedPlaybackTime];
     [info setObject:@([self playerIsPlaying] ? 1.0 : 0.0) forKey:MPNowPlayingInfoPropertyPlaybackRate];
-    [info setObject:@(self.currentIndex) forKey:MPNowPlayingInfoPropertyPlaybackQueueIndex];
-    [info setObject:@((NSInteger)self.queue.count) forKey:MPNowPlayingInfoPropertyPlaybackQueueCount];
+    [info setObject:@(self.currentIndex) forKey:kLTNowPlayingQueueIndexKey];
+    [info setObject:@((NSInteger)self.queue.count) forKey:kLTNowPlayingQueueCountKey];
     if (self.nowPlayingArtwork) {
         [info setObject:self.nowPlayingArtwork forKey:MPMediaItemPropertyArtwork];
     }
@@ -697,7 +744,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     [[LTYouTubeClient sharedClient] loadImageWithURL:artURL completion:^(UIImage *image) {
         LTPlayerController *strongSelf = weakSelf;
         if (!strongSelf || !image) return;
-        strongSelf.nowPlayingArtwork = [[MPMediaItemArtwork alloc] initWithImage:image];
+        strongSelf.nowPlayingArtwork = LTArtworkForImage(image);
         [strongSelf updateNowPlayingInfo];
     }];
 }
@@ -743,6 +790,9 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
 
     // Set before the local-file branch too: recovery compares failure reports
     // against this, and a stale id used to short-circuit them into silence.
+    if (![self.pendingVideoId isEqualToString:track.videoId]) {
+        self.excludedStreamClient = nil;
+    }
     self.pendingVideoId = track.videoId;
 
     NSString *localPath = [[LTPlaylistStore sharedStore] existingLocalFilePathForVideoId:track.videoId];
@@ -758,7 +808,9 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     LTLog(@"LOAD videoId=%@ title=%@", track.videoId, track.title);
     NSUInteger generation = self.loadGeneration;
     __weak LTPlayerController *weakSelf = self;
-    [[LTYouTubeClient sharedClient] streamURLForVideo:track.videoId completion:^(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error) {
+    [[LTYouTubeClient sharedClient] streamURLForVideo:track.videoId
+                                      excludingClient:self.excludedStreamClient
+                                           completion:^(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error) {
         LTPlayerController *strongSelf = weakSelf;
         if (!strongSelf) return;
         if (strongSelf.loadGeneration != generation) return; // a newer track was chosen
@@ -771,6 +823,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
         }
         strongSelf.pendingMuxed = muxedStream;
         strongSelf.audioBitrateKbps = audioBitrateKbps;
+        strongSelf.excludedStreamClient = nil;
         [[LTPlaylistStore sharedStore] recordBitrateKbps:audioBitrateKbps forVideoId:track.videoId];
         LTLog(@"FETCH_OK downloading stream for %@ muxed=%d", track.videoId, muxedStream);
         [strongSelf downloadAndPlayURL:streamURL videoId:track.videoId];
@@ -965,19 +1018,28 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
     // let an old track's download label itself as the new one.
     self.streamVideoId = videoId.length ? videoId : self.pendingVideoId;
     self.streamHTTPStatus = 0;
+    self.streamExpectedBytes = -1;
     [self.streamConnection cancel];
     self.streamConnection = nil;
     self.streamData = [NSMutableData data];
     NSString *path = [LTTempDirectory() stringByAppendingPathComponent:(self.pendingMuxed ? @"lt_track.mp4" : @"lt_track.m4a")];
     [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
 
-    NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:urlString]
+    NSMutableURLRequest *request = [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                        timeoutInterval:120.0];
     [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
+    // googlevideo refuses a media request that carries the account cookies the
+    // app holds for www.youtube.com, and it expects the same client identity
+    // that minted the URL. Either mismatch makes a good URL answer 403.
+    [request setHTTPShouldHandleCookies:NO];
+    NSString *streamUserAgent = [[LTYouTubeClient sharedClient] lastStreamUserAgent];
+    if (streamUserAgent.length) {
+        [request setValue:streamUserAgent forHTTPHeaderField:@"User-Agent"];
+    }
     BOOL hasN = ([urlString rangeOfString:@"&n="].location != NSNotFound || [urlString rangeOfString:@"?n="].location != NSNotFound);
     LTLog(@"START_DOWNLOAD videoId=%@ host=%@ hasN=%d fullurl=%@", self.streamVideoId, [request.URL host], hasN, urlString);
-    self.streamConnection = [[NSURLConnection alloc] initWithRequest:request delegate:self startImmediately:YES];
+    self.streamConnection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:YES];
     [self resetStreamWatchdog];
 }
 
@@ -985,15 +1047,29 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     if (connection != self.streamConnection) return;
-    NSHTTPURLResponse *http = (NSHTTPURLResponse *)response;
-    LTLog(@"DL_RESPONSE status=%d expected=%lld", (int)[http statusCode], [response expectedContentLength]);
+    NSHTTPURLResponse *http = LTHTTPResponse(response);
+    self.streamExpectedBytes = [response expectedContentLength];
+    // A 206 answers "bytes 0-<n-1>/<n>": the part after the slash is the size
+    // of the whole track, which is what a complete download has to reach.
+    NSString *contentRange = [[http allHeaderFields] objectForKey:@"Content-Range"];
+    if ([contentRange isKindOfClass:[NSString class]]) {
+        NSRange slash = [contentRange rangeOfString:@"/"];
+        if (slash.location != NSNotFound) {
+            NSString *total = [[contentRange substringFromIndex:slash.location + 1]
+                stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceCharacterSet]];
+            if ([total longLongValue] > 0) self.streamExpectedBytes = [total longLongValue];
+        }
+    }
+    LTLog(@"DL_RESPONSE status=%d expected=%lld", (int)[http statusCode], self.streamExpectedBytes);
     self.streamHTTPStatus = [http statusCode];
     [self.streamData setLength:0];
     [self resetStreamWatchdog];
     if ([http statusCode] >= 400) {
         // An expired stream URL answers 403/404 immediately; retry with a fresh
         // URL instead of waiting for a body that will never arrive.
-        LTLog(@"DL_HTTP_ERROR status=%d — recovering", (int)[http statusCode]);
+        LTLog(@"DL_HTTP_ERROR status=%d client=%@ — recovering",
+              (int)[http statusCode], [[LTYouTubeClient sharedClient] lastStreamClientName] ?: @"?");
+        self.excludedStreamClient = [[LTYouTubeClient sharedClient] lastStreamClientName];
         self.streamConnection = nil;
         [connection cancel];
         [self stopStreamWatchdog];
@@ -1025,7 +1101,26 @@ static const NSInteger LTPlaybackFailureStreakLimit = 3;
 
 - (void)connectionDidFinishLoading:(NSURLConnection *)connection {
     if (connection != self.streamConnection) return;
-    LTLog(@"DL_FINISH bytes=%d status=%d", (int)self.streamData.length, (int)self.streamHTTPStatus);
+    LTLog(@"DL_FINISH bytes=%d expected=%lld status=%d",
+          (int)self.streamData.length, self.streamExpectedBytes, (int)self.streamHTTPStatus);
+    // A body that ends early still yields an MP4 whose header carries the
+    // whole duration, so AVAudioPlayer loads it, reports the real length and
+    // then never starts. Treat a short read as a failed download instead.
+    if (self.streamExpectedBytes > 0 &&
+        (long long)self.streamData.length < self.streamExpectedBytes) {
+        LTLog(@"DL_SHORT got %lld of %lld - treating as failed",
+              (long long)self.streamData.length, self.streamExpectedBytes);
+        self.streamConnection = nil;
+        [self stopStreamWatchdog];
+        self.isLoading = NO;
+        NSString *reason = [NSString stringWithFormat:@"Stream download incomplete (%lld of %lld bytes).",
+                            (long long)self.streamData.length, self.streamExpectedBytes];
+        [self recoverFromPlaybackFailure:[NSError errorWithDomain:NSURLErrorDomain
+                                                             code:NSURLErrorNetworkConnectionLost
+                                                         userInfo:@{NSLocalizedDescriptionKey: reason}]
+                                 videoId:self.streamVideoId];
+        return;
+    }
     self.streamConnection = nil;
     [self stopStreamWatchdog];
     if (![self.streamVideoId isEqualToString:self.pendingVideoId]) {
