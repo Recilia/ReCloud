@@ -72,8 +72,12 @@ static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
 // Full size of the track as announced by Content-Range/Content-Length; a body
 // that stops before this is a truncated download, not a playable file.
 @property (nonatomic, assign) long long streamExpectedBytes;
-// The client whose URL last 403'd, so the retry skips it.
-@property (nonatomic, copy) NSString *excludedStreamClient;
+// Sources (direct client names or BRIDGE:kind:host) that already failed for
+// the current track, so each retry tries the next ranked playback source.
+@property (nonatomic, strong) NSMutableSet *excludedStreamSources;
+// The source id of the stream currently being downloaded/played (nil for an
+// offline local file), used to report a post-download failure to the client.
+@property (nonatomic, copy) NSString *currentStreamSource;
 @property (nonatomic, assign) NSInteger audioBitrateKbps;
 @property (nonatomic, strong) NSTimer *statsTimer;
 @property (nonatomic, assign) NSTimeInterval statsBaseTime;
@@ -110,6 +114,7 @@ static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
 // The AVPlayerItem whose -status is being watched (muxed playback), kept so the
 // observer is removed exactly once and late callbacks can be ignored.
 @property (nonatomic, strong) AVPlayerItem *observedItem;
+- (void)markCurrentStreamSourceFailed;
 @end
 
 @implementation LTPlayerController
@@ -776,6 +781,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     // the download for the previous track must not be able to start playing
     // over this one, and the end-of-item watchdog starts fresh.
     self.loadGeneration += 1;
+    self.currentStreamSource = nil;
     self.endRecoveryPending = NO;
     if (self.streamConnection) {
         [self.streamConnection cancel];
@@ -809,7 +815,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     // Set before the local-file branch too: recovery compares failure reports
     // against this, and a stale id used to short-circuit them into silence.
     if (![self.pendingVideoId isEqualToString:track.videoId]) {
-        self.excludedStreamClient = nil;
+        self.excludedStreamSources = [NSMutableSet set];
         [self resetTransientRetryState];
     }
     self.pendingVideoId = track.videoId;
@@ -826,9 +832,10 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     self.isLoading = YES;
     LTLog(@"LOAD videoId=%@ title=%@", track.videoId, track.title);
     NSUInteger generation = self.loadGeneration;
+    NSSet *excluded = self.excludedStreamSources.count ? [self.excludedStreamSources copy] : nil;
     __weak LTPlayerController *weakSelf = self;
     [[LTYouTubeClient sharedClient] streamURLForVideo:track.videoId
-                                      excludingClient:self.excludedStreamClient
+                                      excludingSources:excluded
                                            completion:^(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error) {
         LTPlayerController *strongSelf = weakSelf;
         if (!strongSelf) return;
@@ -837,14 +844,21 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
         if (error) {
             LTLog(@"ERROR fetch stream: %@", error);
             strongSelf.isLoading = NO;
+            // Every remaining non-excluded source failed to produce a URL. The
+            // per-track exclusions came from earlier download failures; keeping
+            // them would lock a recovered source (for example the only working
+            // bridge) out of the backoff retries, so the cycle starts over and
+            // lets the client's health ranking choose again.
+            strongSelf.excludedStreamSources = [NSMutableSet set];
             [strongSelf recoverFromPlaybackFailure:error videoId:track.videoId];
             return;
         }
         strongSelf.pendingMuxed = muxedStream;
         strongSelf.audioBitrateKbps = audioBitrateKbps;
-        strongSelf.excludedStreamClient = nil;
+        strongSelf.currentStreamSource = [[LTYouTubeClient sharedClient] lastStreamClientName];
         [[LTPlaylistStore sharedStore] recordBitrateKbps:audioBitrateKbps forVideoId:track.videoId];
-        LTLog(@"FETCH_OK downloading stream for %@ muxed=%d", track.videoId, muxedStream);
+        LTLog(@"FETCH_OK downloading stream for %@ muxed=%d source=%@",
+              track.videoId, muxedStream, strongSelf.currentStreamSource ?: @"?");
         [strongSelf downloadAndPlayURL:streamURL videoId:track.videoId];
     }];
 }
@@ -862,6 +876,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     if (!player) {
         LTLog(@"AUDIOPLAYER init error: %@", error);
         self.isLoading = NO;
+        [self markCurrentStreamSourceFailed];
         [self recoverFromPlaybackFailure:error videoId:self.pendingVideoId];
         return;
     }
@@ -922,6 +937,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
     }
     NSError *error = [[notification userInfo] objectForKey:AVPlayerItemFailedToPlayToEndTimeErrorKey];
     LTLog(@"FINISH avplayer item failed: %@", error);
+    [self markCurrentStreamSourceFailed];
     [self recoverFromPlaybackFailure:error videoId:[self currentTrack].videoId];
 }
 
@@ -945,6 +961,7 @@ static const NSTimeInterval LTPlaybackStartVerifyInterval = 0.75;
         }
     } else if (item.status == AVPlayerItemStatusFailed) {
         LTLog(@"ITEM failed: %@", item.error);
+        [self markCurrentStreamSourceFailed];
         [self recoverFromPlaybackFailure:item.error videoId:[self currentTrack].videoId];
     }
 }
@@ -1121,11 +1138,27 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
     self.streamWatchdog = nil;
 }
 
+// Reports a post-fetch failure against the source that supplied the current
+// stream. The source is excluded for this track so the next retry cycles to the
+// next ranked source, and the client cools down / re-ranks its health table.
+// Offline local files have no currentStreamSource and are not charged.
+- (void)markCurrentStreamSourceFailed {
+    NSString *source = self.currentStreamSource;
+    if (!source.length) return;
+    self.currentStreamSource = nil;
+    if (!self.excludedStreamSources) self.excludedStreamSources = [NSMutableSet set];
+    [self.excludedStreamSources addObject:source];
+    [[LTYouTubeClient sharedClient] noteStreamSourceFailed:source];
+    LTLog(@"DL_SOURCE failed %@ (excluded now %d)", source,
+          (int)self.excludedStreamSources.count);
+}
+
 - (void)streamWatchdogFired:(NSTimer *)timer {
     self.streamWatchdog = nil;
     NSURLConnection *connection = self.streamConnection;
     if (!connection) return;
     LTLog(@"DL_STALL no data for 30s, retrying track");
+    [self markCurrentStreamSourceFailed];
     self.streamConnection = nil;
     [connection cancel];
     self.isLoading = NO;
@@ -1153,7 +1186,8 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
     [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
     // googlevideo refuses a media request that carries the account cookies the
     // app holds for www.youtube.com, and it expects the same client identity
-    // that minted the URL. Either mismatch makes a good URL answer 403.
+    // that minted the URL. Bridge media never receives cookies or auth at all.
+    // Either mismatch makes a good URL answer 403.
     [request setHTTPShouldHandleCookies:NO];
     NSString *streamUserAgent = [[LTYouTubeClient sharedClient] lastStreamUserAgent];
     if (streamUserAgent.length) {
@@ -1188,10 +1222,11 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
     [self resetStreamWatchdog];
     if ([http statusCode] >= 400) {
         // An expired stream URL answers 403/404 immediately; retry with a fresh
-        // URL instead of waiting for a body that will never arrive.
-        LTLog(@"DL_HTTP_ERROR status=%d client=%@ — recovering",
-              (int)[http statusCode], [[LTYouTubeClient sharedClient] lastStreamClientName] ?: @"?");
-        self.excludedStreamClient = [[LTYouTubeClient sharedClient] lastStreamClientName];
+        // URL from another source instead of waiting for a body that will never
+        // arrive.
+        LTLog(@"DL_HTTP_ERROR status=%d source=%@ - recovering",
+              (int)[http statusCode], self.currentStreamSource ?: @"?");
+        [self markCurrentStreamSourceFailed];
         self.streamConnection = nil;
         [connection cancel];
         [self stopStreamWatchdog];
@@ -1215,6 +1250,7 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
 - (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
     if (connection != self.streamConnection) return; // cancelled/replaced: already handled
     LTLog(@"DL_ERROR %@", error);
+    [self markCurrentStreamSourceFailed];
     self.streamConnection = nil;
     [self stopStreamWatchdog];
     self.isLoading = NO;
@@ -1232,6 +1268,7 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
         (long long)self.streamData.length < self.streamExpectedBytes) {
         LTLog(@"DL_SHORT got %lld of %lld - treating as failed",
               (long long)self.streamData.length, self.streamExpectedBytes);
+        [self markCurrentStreamSourceFailed];
         self.streamConnection = nil;
         [self stopStreamWatchdog];
         self.isLoading = NO;
@@ -1251,6 +1288,7 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
     }
     if (self.streamHTTPStatus >= 400 || !self.streamData.length) {
         self.isLoading = NO;
+        [self markCurrentStreamSourceFailed];
         NSString *reason = self.streamHTTPStatus
             ? [NSString stringWithFormat:@"Stream download failed (HTTP %d).", (int)self.streamHTTPStatus]
             : @"Stream download failed.";
@@ -1534,12 +1572,14 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
         return;
     }
     // A truncated download or a decode that died used to just stop playback.
+    [self markCurrentStreamSourceFailed];
     [self recoverFromPlaybackFailure:nil videoId:[self currentTrack].videoId];
 }
 
 - (void)audioPlayerDecodeErrorDidOccur:(AVAudioPlayer *)player error:(NSError *)error {
     if (player != self.audioPlayer) return; // belongs to a track already replaced
     LTLog(@"AUDIOPLAYER decode error: %@", error);
+    [self markCurrentStreamSourceFailed];
     [self recoverFromPlaybackFailure:error videoId:[self currentTrack].videoId];
 }
 

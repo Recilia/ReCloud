@@ -79,6 +79,20 @@ extern NSString *const LTBrowserUserAgent;
           excludingClient:(NSString *)excludedClient
                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
 
+// Same, but skips every source in excludedSources. Entries are direct client
+// names ("IOS_PRODUCER", ...) or bridge ids ("BRIDGE:invidious:host"). A track
+// whose download failed from one source can walk every other ranked source
+// before backing off.
+- (void)streamURLForVideo:(NSString *)videoId
+          excludingSources:(NSSet *)excludedSources
+               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
+
+// A stream download that failed after its URL was handed out (HTTP 403/404/5xx,
+// short body, decode failure) tells the client that this source is unhealthy:
+// direct clients cool down as a group, and bridge servers are moved behind the
+// other bridges. sourceId is lastStreamClientName.
+- (void)noteStreamSourceFailed:(NSString *)sourceId;
+
 - (void)trackMetadataForVideoId:(NSString *)videoId
                      completion:(void (^)(NSString *title, NSString *artist, NSTimeInterval duration, NSString *thumbnailURL, NSError *error))completion;
 

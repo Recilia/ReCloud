@@ -137,11 +137,134 @@ static NSString *LTAccountMenuDetail(NSInteger statusCode, id json, NSString *bo
     return detail;
 }
 
+static NSString *const LTBridgeSourcePrefix = @"BRIDGE:";
+static NSString *const LTBridgeKindInvidious = @"invidious";
+static NSString *const LTBridgeKindPiped = @"piped";
+
+// Built-in playback bridges. These are only ever asked for a playable stream
+// URL; browsing, search, account and library requests still go straight to
+// YouTube. The first entry is a known healthy Invidious host and the second a
+// Piped host with a proxied muxed fallback, so a fresh install starts useful;
+// after the first playback the measured health ranking takes over.
+static NSArray *LTBridgeServers(void) {
+    static NSArray *servers;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        servers = @[
+            @{ @"kind": LTBridgeKindInvidious, @"host": @"yt.chocolatemoo53.com",
+               @"base": @"https://yt.chocolatemoo53.com" },
+            @{ @"kind": LTBridgeKindPiped, @"host": @"api.piped.private.coffee",
+               @"base": @"https://api.piped.private.coffee" },
+            @{ @"kind": LTBridgeKindInvidious, @"host": @"invidious.nerdvpn.de",
+               @"base": @"https://invidious.nerdvpn.de" },
+            @{ @"kind": LTBridgeKindInvidious, @"host": @"inv.nadeko.net",
+               @"base": @"https://inv.nadeko.net" },
+            @{ @"kind": LTBridgeKindInvidious, @"host": @"invidious.tiekoetter.com",
+               @"base": @"https://invidious.tiekoetter.com" },
+            @{ @"kind": LTBridgeKindInvidious, @"host": @"inv.zoomerville.com",
+               @"base": @"https://inv.zoomerville.com" },
+            @{ @"kind": LTBridgeKindInvidious, @"host": @"invidious.f5.si",
+               @"base": @"https://invidious.f5.si" },
+            @{ @"kind": LTBridgeKindPiped, @"host": @"pipedapi.kavin.rocks",
+               @"base": @"https://pipedapi.kavin.rocks" },
+            @{ @"kind": LTBridgeKindPiped, @"host": @"pipedapi.adminforge.de",
+               @"base": @"https://pipedapi.adminforge.de" },
+        ];
+    });
+    return servers;
+}
+
+static NSString *LTBridgeSourceID(NSDictionary *server) {
+    return [NSString stringWithFormat:@"%@%@:%@", LTBridgeSourcePrefix,
+            [server objectForKey:@"kind"], [server objectForKey:@"host"]];
+}
+
+// Bridge API JSON is parsed off the main thread: an Invidious response is
+// roughly 90 KB even with `fields=adaptiveFormats`, and parsing it on the main
+// thread would stutter scrolling and the player on a legacy device.
+static NSOperationQueue *LTBridgeQueue(void) {
+    static NSOperationQueue *queue;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        queue = [[NSOperationQueue alloc] init];
+        queue.name = @"com.legacymusic.bridge";
+        queue.maxConcurrentOperationCount = 3;
+    });
+    return queue;
+}
+
+static BOOL LTIsHTTPURLString(id value) {
+    if (![value isKindOfClass:[NSString class]]) return NO;
+    NSString *text = (NSString *)value;
+    return ([text hasPrefix:@"https://"] || [text hasPrefix:@"http://"]);
+}
+
+static BOOL LTIsAudioMP4Mime(id value) {
+    if (![value isKindOfClass:[NSString class]]) return NO;
+    return [[(NSString *)value lowercaseString] hasPrefix:@"audio/mp4"];
+}
+
+static BOOL LTIsMuxedMP4Mime(id value) {
+    if (![value isKindOfClass:[NSString class]]) return NO;
+    return [[(NSString *)value lowercaseString] hasPrefix:@"video/mp4"];
+}
+
+// One bridge media candidate, in the order the probe should try it.
+static NSDictionary *LTBridgeCandidate(id url, NSInteger itag, NSInteger kbps,
+                                      BOOL muxed, id mime) {
+    if (!LTIsHTTPURLString(url)) return nil;
+    return @{ @"url": url,
+              @"itag": @(itag),
+              @"kbps": @(kbps > 0 ? kbps : 128),
+              @"muxed": @(muxed),
+              @"mime": [mime isKindOfClass:[NSString class]] ? mime : @"" };
+}
+
 @interface LTYouTubeClient ()
 @property (nonatomic, strong) NSCache *imageCache;
 @property (nonatomic, strong) NSMutableDictionary *channelAvatarCache;
 @property (nonatomic, strong) NSMutableDictionary *pendingChannelAvatars;
 @property (nonatomic, strong) NSMutableDictionary *pendingNameAvatars;
+// Playback source health. Direct clients are tried first while healthy; once
+// every direct attempt in a fetch fails they cool down and bridges lead until
+// the next direct success. Bridges keep per-server latency/failure history so
+// the quickest working server is chosen and a failing one moves out of the way.
+@property (nonatomic, strong) NSMutableDictionary *bridgeHealth;
+@property (nonatomic, assign) NSInteger directFailureCount;
+@property (nonatomic, assign) NSTimeInterval directCooldownUntil;
+- (NSArray *)directStreamClients;
+- (NSArray *)rankedBridgeServers;
+- (NSArray *)playbackSourcesExcludingSources:(NSSet *)excludedSources;
+- (void)tryPlaybackSources:(NSArray *)sources
+                     index:(NSUInteger)index
+                   videoId:(NSString *)videoId
+        directFailureNoted:(BOOL)directFailureNoted
+                 lastError:(NSError *)lastError
+               lastRefusal:(NSError *)lastRefusal
+                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
+- (BOOL)isStreamRefusalError:(NSError *)error;
+- (BOOL)directPlaybackCooling;
+- (void)recordDirectFailure;
+- (void)recordDirectSuccess;
+- (NSDictionary *)bridgeServerForSourceID:(NSString *)sourceID;
+- (NSMutableDictionary *)healthForBridgeID:(NSString *)bridgeID;
+- (void)recordBridgeSuccess:(NSDictionary *)server latency:(NSTimeInterval)latency;
+- (void)recordBridgeFailure:(NSDictionary *)server;
+- (void)bridgeGET:(NSString *)urlString
+       completion:(void (^)(id json, NSInteger status, NSError *error))completion;
+- (NSArray *)invidiousCandidatesFromJSON:(id)json;
+- (NSArray *)pipedCandidatesFromJSON:(id)json;
+- (void)tryBridgeServer:(NSDictionary *)server
+                 videoId:(NSString *)videoId
+              completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
+- (void)tryBridgeCandidates:(NSArray *)candidates
+                     server:(NSDictionary *)server
+                   bridgeID:(NSString *)bridgeID
+                    videoId:(NSString *)videoId
+                    started:(NSTimeInterval)started
+                      index:(NSUInteger)index
+                 lastReason:(NSString *)lastReason
+                 completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
 @end
 
 #pragma mark - Disk artwork cache limits
@@ -249,8 +372,18 @@ static NSMutableSet *LTStreamProbes(void) {
     NSInteger statusCode = LTHTTPStatusCode(response);
     [connection cancel];
     self.connection = nil;
-    if (statusCode == 200 || statusCode == 206) {
+    // A bridge that is shut down or erroring can answer 200 with an HTML/text
+    // notice, which must not be mistaken for media and handed to the player.
+    NSString *mime = [[response MIMEType] lowercaseString] ?: @"";
+    BOOL errorPage = ([mime hasPrefix:@"text/"] ||
+                      [mime rangeOfString:@"json"].location != NSNotFound ||
+                      [mime rangeOfString:@"html"].location != NSNotFound);
+    BOOL statusOK = (statusCode == 200 || statusCode == 206);
+    if (statusOK && !errorPage) {
         [self finishPlayable:YES reason:nil];
+    } else if (statusOK) {
+        [self finishPlayable:NO reason:[NSString stringWithFormat:@"unexpected content %@",
+                                       mime.length ? mime : @"unknown"]];
     } else {
         [self finishPlayable:NO reason:[NSString stringWithFormat:@"HTTP %ld", (long)statusCode]];
     }
@@ -291,6 +424,9 @@ static NSMutableSet *LTStreamProbes(void) {
         _channelAvatarCache = [NSMutableDictionary dictionary];
         _pendingChannelAvatars = [NSMutableDictionary dictionary];
         _pendingNameAvatars = [NSMutableDictionary dictionary];
+        _bridgeHealth = [NSMutableDictionary dictionary];
+        _directFailureCount = 0;
+        _directCooldownUntil = 0.0;
         // Older builds wrote every cover to disk with no limit. Trim that
         // backlog once on startup so existing installs get their space back.
         dispatch_async(LTArtDiskCacheQueue(), ^{
@@ -1241,72 +1377,641 @@ static NSMutableSet *LTStreamProbes(void) {
 
 - (void)streamURLForVideo:(NSString *)videoId
                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
-    [self streamURLForVideo:videoId excludingClient:nil completion:completion];
+    [self streamURLForVideo:videoId excludingSources:nil completion:completion];
 }
 
-// The media server refusing a URL means that client's formats are unusable for
-// this video, so a retry can ask again while skipping the client that failed
+// The media server refusing a URL means that source's formats are unusable for
+// this video, so a retry can ask again while skipping the source that failed
 // instead of buying the same dead URL a second time.
 - (void)streamURLForVideo:(NSString *)videoId
           excludingClient:(NSString *)excludedClient
+               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    NSSet *excluded = excludedClient.length ? [NSSet setWithObject:excludedClient] : nil;
+    [self streamURLForVideo:videoId excludingSources:excluded completion:completion];
+}
+
+// Builds the playback source order. Direct Innertube clients stay primary while
+// they are healthy; after a grip-wide refusal they cool down so the measured
+// bridge ranking leads, and direct remains as the final fallback. Sources that
+// already failed for this track are skipped; once every source has been tried
+// the exclusions are ignored so the cycle starts again.
+- (void)streamURLForVideo:(NSString *)videoId
+          excludingSources:(NSSet *)excludedSources
                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
     if (!videoId.length) {
         if (completion) completion(nil, NO, 0, [self errorWithCode:1 message:@"Missing video id"]);
         return;
     }
+    NSArray *sources = [self playbackSourcesExcludingSources:excludedSources];
+    if (!sources.count) sources = [self playbackSourcesExcludingSources:nil];
+    NSMutableArray *labels = [NSMutableArray arrayWithCapacity:sources.count];
+    for (NSDictionary *source in sources) {
+        if ([[source objectForKey:@"type"] isEqualToString:@"direct"]) {
+            [labels addObject:[[source objectForKey:@"client"] objectForKey:@"name"]];
+        } else {
+            [labels addObject:[source objectForKey:@"id"] ?: LTBridgeSourceID([source objectForKey:@"server"])];
+        }
+    }
+    LTLog(@"STREAM plan videoId=%@ directCooling=%d excluded=%d sources=%@",
+          videoId, [self directPlaybackCooling] ? 1 : 0, (int)[excludedSources count],
+          [labels componentsJoinedByString:@","]);
+    [self tryPlaybackSources:sources
+                       index:0
+                     videoId:videoId
+          directFailureNoted:NO
+                   lastError:nil
+                 lastRefusal:nil
+                  completion:completion];
+}
+
+- (NSArray *)directStreamClients {
     // IOS_PRODUCER and VISIONOS still hand back plain HTTPS audio/video URLs
     // that play without a PO token. IOS and ANDROID want one for GVS, and
     // ANDROID_VR now 403s without it, so those only follow as last resorts.
-    NSArray *allClients = @[
+    return @[
         @{ @"name": @"IOS_PRODUCER", @"context": [self iosProducerContext] },
         @{ @"name": @"VISIONOS",     @"context": [self visionOSContext] },
         @{ @"name": @"IOS",          @"context": [self iosContext] },
         @{ @"name": @"ANDROID_VR",   @"context": [self androidVRContext] },
         @{ @"name": @"ANDROID",      @"context": [self androidContext] },
     ];
-    NSMutableArray *clients = [NSMutableArray array];
-    for (NSDictionary *candidate in allClients) {
-        if (excludedClient.length && [[candidate objectForKey:@"name"] isEqualToString:excludedClient]) continue;
-        [clients addObject:candidate];
-    }
-    if (!clients.count) clients = [NSMutableArray arrayWithArray:allClients];
-    [self tryStreamClients:clients index:0 videoId:videoId lastError:nil completion:completion];
 }
 
-- (void)tryStreamClients:(NSArray *)clients
-                   index:(NSUInteger)index
-                 videoId:(NSString *)videoId
-               lastError:(NSError *)lastError
-              completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
-    if (index >= clients.count) {
-        NSString *msg = [NSString stringWithFormat:@"All playback sources failed.\nLast error: %@",
-                         lastError.localizedDescription ?: @"unknown"];
+- (NSArray *)playbackSourcesExcludingSources:(NSSet *)excludedSources {
+    NSMutableArray *directEntries = [NSMutableArray array];
+    for (NSDictionary *client in [self directStreamClients]) {
+        NSString *name = [client objectForKey:@"name"];
+        if ([excludedSources containsObject:name]) continue;
+        [directEntries addObject:@{ @"type": @"direct", @"client": client }];
+    }
+    NSMutableArray *bridgeEntries = [NSMutableArray array];
+    for (NSDictionary *server in [self rankedBridgeServers]) {
+        NSString *bridgeID = LTBridgeSourceID(server);
+        if ([excludedSources containsObject:bridgeID]) continue;
+        [bridgeEntries addObject:@{ @"type": @"bridge", @"server": server, @"id": bridgeID }];
+    }
+    NSMutableArray *ordered = [NSMutableArray arrayWithCapacity:(directEntries.count + bridgeEntries.count)];
+    if ([self directPlaybackCooling]) {
+        [ordered addObjectsFromArray:bridgeEntries];
+        [ordered addObjectsFromArray:directEntries];
+    } else {
+        [ordered addObjectsFromArray:directEntries];
+        [ordered addObjectsFromArray:bridgeEntries];
+    }
+    return ordered;
+}
+
+- (BOOL)isStreamRefusalError:(NSError *)error {
+    if (!error) return NO;
+    if ([[error domain] isEqualToString:NSURLErrorDomain]) {
+        NSInteger code = [error code];
+        if (code == 403 || code == 404 || code == 410 || code == 429 ||
+            (code >= 500 && code <= 599)) {
+            return YES;
+        }
+    }
+    NSString *text = [error localizedDescription] ?: @"";
+    return ([text rangeOfString:@"refused the stream"].location != NSNotFound ||
+            [text rangeOfString:@"Stream download failed"].location != NSNotFound);
+}
+
+- (void)tryPlaybackSources:(NSArray *)sources
+                     index:(NSUInteger)index
+                   videoId:(NSString *)videoId
+        directFailureNoted:(BOOL)directFailureNoted
+                 lastError:(NSError *)lastError
+               lastRefusal:(NSError *)lastRefusal
+                completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    if (index >= sources.count) {
+        NSMutableString *msg = [NSMutableString stringWithFormat:
+            @"All playback sources failed.\nLast error: %@",
+            lastError.localizedDescription ?: @"unknown"];
+        // Keep a media refusal visible to the player's transient-retry check
+        // even when the final source failed for an unrelated network reason.
+        if (lastRefusal.localizedDescription.length &&
+            [msg rangeOfString:lastRefusal.localizedDescription].location == NSNotFound) {
+            [msg appendFormat:@"\n%@", lastRefusal.localizedDescription];
+        }
         if (completion) completion(nil, NO, 0, [self errorWithCode:2 message:msg]);
         return;
     }
-    NSDictionary *client = [clients objectAtIndex:index];
-    NSString *clientName = [client objectForKey:@"name"];
-    NSDictionary *context = [client objectForKey:@"context"];
-    LTLog(@"STREAM trying %@ for %@", clientName, videoId);
 
-    __weak LTYouTubeClient *weakSelf = self;
-    [self fetchStreamURLWithContext:context
-                         clientName:clientName
-                            videoId:videoId
-                         completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *error) {
-        LTYouTubeClient *strongSelf = weakSelf;
-        if (!strongSelf) return;
-        if (streamURL.length) {
-            if (completion) completion(streamURL, muxed, kbps, nil);
-            return;
-        }
-        LTLog(@"STREAM %@ failed for %@: %@", clientName, videoId,
-              error.localizedDescription ?: @"no stream");
-        [strongSelf tryStreamClients:clients
+    NSDictionary *source = [sources objectAtIndex:index];
+    if ([[source objectForKey:@"type"] isEqualToString:@"direct"]) {
+        NSDictionary *client = [source objectForKey:@"client"];
+        NSString *clientName = [client objectForKey:@"name"];
+        NSDictionary *context = [client objectForKey:@"context"];
+        LTLog(@"STREAM trying %@ for %@", clientName, videoId);
+        __weak LTYouTubeClient *weakSelf = self;
+        [self fetchStreamURLWithContext:context
+                             clientName:clientName
+                                videoId:videoId
+                             completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *error) {
+            LTYouTubeClient *strongSelf = weakSelf;
+            if (!strongSelf) return;
+            if (streamURL.length) {
+                [strongSelf recordDirectSuccess];
+                if (completion) completion(streamURL, muxed, kbps, nil);
+                return;
+            }
+            LTLog(@"STREAM %@ failed for %@: %@", clientName, videoId,
+                  error.localizedDescription ?: @"no stream");
+            BOOL noted = directFailureNoted;
+            if (!noted) {
+                [strongSelf recordDirectFailure];
+                noted = YES;
+            }
+            NSError *refusal = [strongSelf isStreamRefusalError:error] ? error : lastRefusal;
+            [strongSelf tryPlaybackSources:sources
+                                     index:index + 1
+                                   videoId:videoId
+                        directFailureNoted:noted
+                                 lastError:error ?: lastError
+                               lastRefusal:refusal
+                                completion:completion];
+        }];
+    } else {
+        NSDictionary *server = [source objectForKey:@"server"];
+        NSString *bridgeID = [source objectForKey:@"id"] ?: LTBridgeSourceID(server);
+        [self tryBridgeServer:server videoId:videoId
+                   completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *error) {
+            if (streamURL.length) {
+                if (completion) completion(streamURL, muxed, kbps, nil);
+                return;
+            }
+            LTLog(@"STREAM bridge %@ failed for %@: %@", bridgeID, videoId,
+                  error.localizedDescription ?: @"no stream");
+            NSError *refusal = [self isStreamRefusalError:error] ? error : lastRefusal;
+            [self tryPlaybackSources:sources
                                index:index + 1
                              videoId:videoId
+                  directFailureNoted:directFailureNoted
                            lastError:error ?: lastError
+                         lastRefusal:refusal
                           completion:completion];
+        }];
+    }
+}
+
+#pragma mark - Direct playback health
+
+- (BOOL)directPlaybackCooling {
+    return (self.directCooldownUntil > [[NSDate date] timeIntervalSince1970]);
+}
+
+- (void)recordDirectFailure {
+    self.directFailureCount += 1;
+    NSInteger shift = self.directFailureCount - 1;
+    if (shift > 3) shift = 3;
+    NSTimeInterval cooldown = 120.0 * (1 << shift);
+    if (cooldown > 900.0) cooldown = 900.0;
+    self.directCooldownUntil = [[NSDate date] timeIntervalSince1970] + cooldown;
+    LTLog(@"DIRECT playback cooling for %.0fs (failures=%d)",
+          cooldown, (int)self.directFailureCount);
+}
+
+- (void)recordDirectSuccess {
+    if (self.directFailureCount > 0 || self.directCooldownUntil > 0.0) {
+        LTLog(@"DIRECT playback healthy again");
+    }
+    self.directFailureCount = 0;
+    self.directCooldownUntil = 0.0;
+}
+
+#pragma mark - Bridge health and ranking
+
+- (NSMutableDictionary *)healthForBridgeID:(NSString *)bridgeID {
+    if (!self.bridgeHealth) self.bridgeHealth = [NSMutableDictionary dictionary];
+    NSMutableDictionary *health = [self.bridgeHealth objectForKey:bridgeID];
+    if (!health) {
+        health = [NSMutableDictionary dictionary];
+        [self.bridgeHealth setObject:health forKey:bridgeID];
+    }
+    return health;
+}
+
+- (NSDictionary *)bridgeServerForSourceID:(NSString *)sourceID {
+    for (NSDictionary *server in LTBridgeServers()) {
+        if ([LTBridgeSourceID(server) isEqualToString:sourceID]) return server;
+    }
+    return nil;
+}
+
+- (void)recordBridgeSuccess:(NSDictionary *)server latency:(NSTimeInterval)latency {
+    NSString *bridgeID = LTBridgeSourceID(server);
+    NSMutableDictionary *health = [self healthForBridgeID:bridgeID];
+    double previous = [[health objectForKey:@"ewma"] doubleValue];
+    double next = previous > 0.0 ? (previous * 0.6 + latency * 0.4) : latency;
+    [health setObject:@(0) forKey:@"failures"];
+    [health setObject:@(0.0) forKey:@"cooldownUntil"];
+    [health setObject:@(next) forKey:@"ewma"];
+    [health setObject:@([[NSDate date] timeIntervalSince1970]) forKey:@"lastSuccess"];
+}
+
+- (void)recordBridgeFailure:(NSDictionary *)server {
+    NSString *bridgeID = LTBridgeSourceID(server);
+    NSMutableDictionary *health = [self healthForBridgeID:bridgeID];
+    NSInteger failures = [[health objectForKey:@"failures"] integerValue] + 1;
+    NSInteger shift = failures - 1;
+    if (shift > 4) shift = 4;
+    NSTimeInterval cooldown = 20.0 * (1 << shift);
+    if (cooldown > 300.0) cooldown = 300.0;
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    [health setObject:@(failures) forKey:@"failures"];
+    [health setObject:@(now + cooldown) forKey:@"cooldownUntil"];
+    [health setObject:@(now) forKey:@"lastFailure"];
+    LTLog(@"BRIDGE cooldown %@ for %.0fs (failures=%d)", bridgeID, cooldown, (int)failures);
+}
+
+// Ready servers first (proven-healthy ordered by measured latency, then
+// untested in built-in order), cooling servers last and earliest-to-expire
+// first. A cooling server is still attempted during failover; ranking only
+// decides which one gets the first chance.
+- (NSArray *)rankedBridgeServers {
+    NSTimeInterval now = [[NSDate date] timeIntervalSince1970];
+    NSMutableArray *ranked = [NSMutableArray array];
+    NSUInteger priority = 0;
+    for (NSDictionary *server in LTBridgeServers()) {
+        NSDictionary *health = [self.bridgeHealth objectForKey:LTBridgeSourceID(server)];
+        NSTimeInterval cooldownUntil = [[health objectForKey:@"cooldownUntil"] doubleValue];
+        BOOL ready = (cooldownUntil <= now);
+        BOOL proven = ([health objectForKey:@"lastSuccess"] != nil);
+        double ewma = [[health objectForKey:@"ewma"] doubleValue];
+        [ranked addObject:@{
+            @"server": server,
+            @"ready": @(ready),
+            @"proven": @(proven),
+            @"ewma": @(ewma),
+            @"cooldownUntil": @(cooldownUntil),
+            @"priority": @(priority),
+        }];
+        priority += 1;
+    }
+    [ranked sortUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+        BOOL aReady = [[a objectForKey:@"ready"] boolValue];
+        BOOL bReady = [[b objectForKey:@"ready"] boolValue];
+        if (aReady != bReady) return aReady ? NSOrderedAscending : NSOrderedDescending;
+        if (!aReady) {
+            double ac = [[a objectForKey:@"cooldownUntil"] doubleValue];
+            double bc = [[b objectForKey:@"cooldownUntil"] doubleValue];
+            if (ac < bc) return NSOrderedAscending;
+            if (ac > bc) return NSOrderedDescending;
+        } else {
+            BOOL aProven = [[a objectForKey:@"proven"] boolValue];
+            BOOL bProven = [[b objectForKey:@"proven"] boolValue];
+            if (aProven != bProven) return aProven ? NSOrderedAscending : NSOrderedDescending;
+            if (aProven && bProven) {
+                double ae = [[a objectForKey:@"ewma"] doubleValue];
+                double be = [[b objectForKey:@"ewma"] doubleValue];
+                if (ae < be) return NSOrderedAscending;
+                if (ae > be) return NSOrderedDescending;
+            }
+        }
+        NSInteger ap = [[a objectForKey:@"priority"] integerValue];
+        NSInteger bp = [[b objectForKey:@"priority"] integerValue];
+        if (ap < bp) return NSOrderedAscending;
+        if (ap > bp) return NSOrderedDescending;
+        return NSOrderedSame;
+    }];
+    NSMutableArray *result = [NSMutableArray arrayWithCapacity:ranked.count];
+    for (NSDictionary *entry in ranked) {
+        [result addObject:[entry objectForKey:@"server"]];
+    }
+    return result;
+}
+
+- (void)noteStreamSourceFailed:(NSString *)sourceId {
+    if (!sourceId.length) return;
+    if ([sourceId hasPrefix:LTBridgeSourcePrefix]) {
+        NSDictionary *server = [self bridgeServerForSourceID:sourceId];
+        if (server) [self recordBridgeFailure:server];
+        return;
+    }
+    [self recordDirectFailure];
+}
+
+#pragma mark - Bridge playback requests
+
+// Bridge playback is deliberately separate from -postToHost:path:body:. It
+// sends no Cookie, no Authorization, no X-Origin and uses HTTPShouldHandleCookies
+// = NO, so an account cookie meant for YouTube can never leak to a third-party
+// bridge (which may also answer with Set-Cookie: PREFS=...). Only the User-Agent
+// and Accept headers are set.
+- (void)bridgeGET:(NSString *)urlString
+       completion:(void (^)(id json, NSInteger status, NSError *error))completion {
+    NSURL *url = [NSURL URLWithString:urlString];
+    if (!url) {
+        NSError *error = [NSError errorWithDomain:LTYouTubeDomain code:7
+                                         userInfo:@{NSLocalizedDescriptionKey: @"Invalid bridge URL"}];
+        dispatch_async(dispatch_get_main_queue(), ^{ if (completion) completion(nil, 0, error); });
+        return;
+    }
+    NSMutableURLRequest *request =
+        [LTMutableURLRequestClass() requestWithURL:url
+                                       cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
+                                   timeoutInterval:15.0];
+    [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
+    [request setValue:@"application/json" forHTTPHeaderField:@"Accept"];
+    [request setHTTPShouldHandleCookies:NO];
+    [LTConnectionClass() sendAsynchronousRequest:request
+                                            queue:LTBridgeQueue()
+                                completionHandler:^(NSURLResponse *response, NSData *data, NSError *connectionError) {
+        NSInteger status = LTHTTPStatusCode(response);
+        NSError *error = connectionError;
+        id json = nil;
+        if (!error && status != 200) {
+            NSString *snippet = nil;
+            if (data.length) {
+                NSUInteger length = MIN((NSUInteger)data.length, (NSUInteger)120);
+                NSData *head = (length == data.length) ? data : [data subdataWithRange:NSMakeRange(0, length)];
+                snippet = [[NSString alloc] initWithData:head encoding:NSUTF8StringEncoding];
+                if (snippet) {
+                    snippet = [snippet stringByReplacingOccurrencesOfString:@"\r" withString:@" "];
+                    snippet = [snippet stringByReplacingOccurrencesOfString:@"\n" withString:@" "];
+                    snippet = [snippet stringByTrimmingCharactersInSet:
+                               [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+                }
+            }
+            NSString *reason = snippet.length
+                ? [NSString stringWithFormat:@"HTTP %ld (%@)", (long)status, snippet]
+                : [NSString stringWithFormat:@"HTTP %ld", (long)status];
+            error = [NSError errorWithDomain:LTYouTubeDomain code:7
+                                    userInfo:@{NSLocalizedDescriptionKey: reason}];
+        } else if (!error) {
+            if (!data.length) {
+                error = [NSError errorWithDomain:LTYouTubeDomain code:7
+                                        userInfo:@{NSLocalizedDescriptionKey: @"Empty response"}];
+            } else {
+                NSError *parseError = nil;
+                json = [NSJSONSerialization JSONObjectWithData:data options:0 error:&parseError];
+                if (!json) {
+                    error = [NSError errorWithDomain:LTYouTubeDomain code:7
+                                            userInfo:@{NSLocalizedDescriptionKey:
+                                                parseError.localizedDescription ?: @"Invalid JSON"}];
+                }
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (completion) completion(json, status, error);
+        });
+    }];
+}
+
+// Invidious returns audio/mp4 adaptive formats as itag strings ("141", "140",
+// "139"). Keep that preference order and include a muxed itag 18 in
+// formatStreams as a last candidate when the instance returned it.
+- (NSArray *)invidiousCandidatesFromJSON:(id)json {
+    NSMutableArray *candidates = [NSMutableArray array];
+    if (![json isKindOfClass:[NSDictionary class]]) return candidates;
+    NSDictionary *dict = (NSDictionary *)json;
+    NSMutableSet *seen = [NSMutableSet set];
+
+    NSArray *adaptive = [dict objectForKey:@"adaptiveFormats"];
+    if ([adaptive isKindOfClass:[NSArray class]]) {
+        NSArray *preferred = @[@141, @140, @139];
+        for (NSNumber *wanted in preferred) {
+            for (id raw in adaptive) {
+                if (![raw isKindOfClass:[NSDictionary class]]) continue;
+                NSDictionary *format = (NSDictionary *)raw;
+                NSInteger itag = [[format objectForKey:@"itag"] intValue];
+                if (itag != [wanted intValue]) continue;
+                NSString *mime = [format objectForKey:@"type"] ?: [format objectForKey:@"mimeType"];
+                id url = [format objectForKey:@"url"];
+                if (!LTIsAudioMP4Mime(mime) || !LTIsHTTPURLString(url)) continue;
+                if (![seen containsObject:url]) {
+                    NSDictionary *candidate = LTBridgeCandidate(url, itag,
+                        [self audioBitrateKbpsForItag:itag], NO, mime);
+                    if (candidate) {
+                        [candidates addObject:candidate];
+                        [seen addObject:url];
+                    }
+                }
+                break;
+            }
+        }
+        if (!candidates.count) {
+            for (id raw in adaptive) {
+                if (![raw isKindOfClass:[NSDictionary class]]) continue;
+                NSDictionary *format = (NSDictionary *)raw;
+                NSString *mime = [format objectForKey:@"type"] ?: [format objectForKey:@"mimeType"];
+                id url = [format objectForKey:@"url"];
+                if (!LTIsAudioMP4Mime(mime) || !LTIsHTTPURLString(url)) continue;
+                if ([seen containsObject:url]) continue;
+                NSInteger itag = [[format objectForKey:@"itag"] intValue];
+                NSInteger kbps = (NSInteger)([[format objectForKey:@"bitrate"] doubleValue] / 1000.0);
+                if (kbps <= 0) kbps = [self audioBitrateKbpsForItag:itag];
+                NSDictionary *candidate = LTBridgeCandidate(url, itag, kbps, NO, mime);
+                if (candidate) {
+                    [candidates addObject:candidate];
+                    [seen addObject:url];
+                }
+                if (candidates.count >= 3) break;
+            }
+        }
+    }
+
+    NSArray *formats = [dict objectForKey:@"formatStreams"];
+    if ([formats isKindOfClass:[NSArray class]]) {
+        for (id raw in formats) {
+            if (![raw isKindOfClass:[NSDictionary class]]) continue;
+            NSDictionary *format = (NSDictionary *)raw;
+            if ([[format objectForKey:@"itag"] intValue] != 18) continue;
+            NSString *mime = [format objectForKey:@"type"] ?: [format objectForKey:@"mimeType"];
+            id url = [format objectForKey:@"url"];
+            if (!LTIsMuxedMP4Mime(mime) || !LTIsHTTPURLString(url) || [seen containsObject:url]) continue;
+            NSDictionary *candidate = LTBridgeCandidate(url, 18, 128, YES, mime);
+            if (candidate) {
+                [candidates addObject:candidate];
+                [seen addObject:url];
+            }
+            break;
+        }
+    }
+    return candidates;
+}
+
+// Piped exposes audioStreams (audio/mp4 itags 141/140/139) and videoStreams
+// (proxied muxed itag 18). WebM/Opus entries are skipped because iOS 6's
+// AVAudioPlayer cannot decode them. Muxed itag 18 stays as the final fallback.
+- (NSArray *)pipedCandidatesFromJSON:(id)json {
+    NSMutableArray *candidates = [NSMutableArray array];
+    if (![json isKindOfClass:[NSDictionary class]]) return candidates;
+    NSDictionary *dict = (NSDictionary *)json;
+    NSMutableSet *seen = [NSMutableSet set];
+
+    NSArray *audio = [dict objectForKey:@"audioStreams"];
+    if ([audio isKindOfClass:[NSArray class]]) {
+        NSArray *preferred = @[@141, @140, @139];
+        for (NSNumber *wanted in preferred) {
+            for (id raw in audio) {
+                if (![raw isKindOfClass:[NSDictionary class]]) continue;
+                NSDictionary *stream = (NSDictionary *)raw;
+                NSInteger itag = [[stream objectForKey:@"itag"] intValue];
+                if (itag != [wanted intValue]) continue;
+                NSString *mime = [stream objectForKey:@"mimeType"] ?: [stream objectForKey:@"type"];
+                id url = [stream objectForKey:@"url"];
+                if (!LTIsAudioMP4Mime(mime) || !LTIsHTTPURLString(url)) continue;
+                if (![seen containsObject:url]) {
+                    NSInteger kbps = (NSInteger)([[stream objectForKey:@"bitrate"] doubleValue] / 1000.0);
+                    if (kbps <= 0) kbps = [self audioBitrateKbpsForItag:itag];
+                    NSDictionary *candidate = LTBridgeCandidate(url, itag, kbps, NO, mime);
+                    if (candidate) {
+                        [candidates addObject:candidate];
+                        [seen addObject:url];
+                    }
+                }
+                break;
+            }
+        }
+        if (!candidates.count) {
+            for (id raw in audio) {
+                if (![raw isKindOfClass:[NSDictionary class]]) continue;
+                NSDictionary *stream = (NSDictionary *)raw;
+                NSString *mime = [stream objectForKey:@"mimeType"] ?: [stream objectForKey:@"type"];
+                id url = [stream objectForKey:@"url"];
+                if (!LTIsAudioMP4Mime(mime) || !LTIsHTTPURLString(url)) continue;
+                if ([seen containsObject:url]) continue;
+                NSInteger itag = [[stream objectForKey:@"itag"] intValue];
+                NSInteger kbps = (NSInteger)([[stream objectForKey:@"bitrate"] doubleValue] / 1000.0);
+                if (kbps <= 0) kbps = [self audioBitrateKbpsForItag:itag];
+                NSDictionary *candidate = LTBridgeCandidate(url, itag, kbps, NO, mime);
+                if (candidate) {
+                    [candidates addObject:candidate];
+                    [seen addObject:url];
+                }
+                if (candidates.count >= 3) break;
+            }
+        }
+    }
+
+    NSArray *video = [dict objectForKey:@"videoStreams"];
+    if ([video isKindOfClass:[NSArray class]]) {
+        for (id raw in video) {
+            if (![raw isKindOfClass:[NSDictionary class]]) continue;
+            NSDictionary *stream = (NSDictionary *)raw;
+            if ([[stream objectForKey:@"itag"] intValue] != 18) continue;
+            if ([[stream objectForKey:@"videoOnly"] boolValue]) continue;
+            NSString *mime = [stream objectForKey:@"mimeType"] ?: [stream objectForKey:@"type"];
+            id url = [stream objectForKey:@"url"];
+            if (!LTIsMuxedMP4Mime(mime) || !LTIsHTTPURLString(url) || [seen containsObject:url]) continue;
+            NSDictionary *candidate = LTBridgeCandidate(url, 18, 128, YES, mime);
+            if (candidate) {
+                [candidates addObject:candidate];
+                [seen addObject:url];
+            }
+            break;
+        }
+    }
+    return candidates;
+}
+
+- (void)tryBridgeServer:(NSDictionary *)server
+                 videoId:(NSString *)videoId
+              completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    NSString *kind = [server objectForKey:@"kind"];
+    NSString *base = [server objectForKey:@"base"];
+    NSString *host = [server objectForKey:@"host"];
+    NSString *bridgeID = LTBridgeSourceID(server);
+    NSString *encodedId = [videoId stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding] ?: videoId;
+    NSString *urlString = nil;
+    if ([kind isEqualToString:LTBridgeKindInvidious]) {
+        // local=true asks Invidious to proxy the media through the instance so
+        // the URL is not tied to one client IP / IPv6 route.
+        urlString = [NSString stringWithFormat:@"%@/api/v1/videos/%@?fields=adaptiveFormats&local=true",
+                     base, encodedId];
+    } else {
+        urlString = [NSString stringWithFormat:@"%@/streams/%@", base, encodedId];
+    }
+    NSTimeInterval started = [[NSDate date] timeIntervalSince1970];
+    LTLog(@"BRIDGE try %@ videoId=%@", bridgeID, videoId);
+    [self bridgeGET:urlString completion:^(id json, NSInteger status, NSError *error) {
+        if (error || !json) {
+            NSString *reason = error.localizedDescription ?: [NSString stringWithFormat:@"HTTP %ld", (long)status];
+            LTLog(@"BRIDGE API failed %@ videoId=%@ reason=%@", bridgeID, videoId, reason);
+            [self recordBridgeFailure:server];
+            NSError *shown = [NSError errorWithDomain:LTYouTubeDomain code:7
+                                             userInfo:@{NSLocalizedDescriptionKey:
+                [NSString stringWithFormat:@"Bridge %@ unavailable (%@)", host, reason]}];
+            if (completion) completion(nil, NO, 0, shown);
+            return;
+        }
+        NSArray *candidates = [kind isEqualToString:LTBridgeKindInvidious]
+            ? [self invidiousCandidatesFromJSON:json]
+            : [self pipedCandidatesFromJSON:json];
+        if (!candidates.count) {
+            LTLog(@"BRIDGE no candidates %@ videoId=%@", bridgeID, videoId);
+            [self recordBridgeFailure:server];
+            NSError *shown = [NSError errorWithDomain:LTYouTubeDomain code:5
+                                             userInfo:@{NSLocalizedDescriptionKey:
+                [NSString stringWithFormat:@"%@ returned no playable audio", host]}];
+            if (completion) completion(nil, NO, 0, shown);
+            return;
+        }
+        [self tryBridgeCandidates:candidates
+                           server:server
+                         bridgeID:bridgeID
+                          videoId:videoId
+                          started:started
+                            index:0
+                       lastReason:nil
+                       completion:completion];
+    }];
+}
+
+- (void)tryBridgeCandidates:(NSArray *)candidates
+                     server:(NSDictionary *)server
+                   bridgeID:(NSString *)bridgeID
+                    videoId:(NSString *)videoId
+                    started:(NSTimeInterval)started
+                      index:(NSUInteger)index
+                 lastReason:(NSString *)lastReason
+                 completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    if (index >= candidates.count) {
+        [self recordBridgeFailure:server];
+        NSString *reason = lastReason.length ? lastReason : @"no playable media";
+        NSError *shown = [self errorWithCode:4
+                                     message:[NSString stringWithFormat:@"%@ refused the stream (%@)",
+                                              bridgeID, reason]];
+        if (completion) completion(nil, NO, 0, shown);
+        return;
+    }
+    NSDictionary *candidate = [candidates objectAtIndex:index];
+    NSString *url = [candidate objectForKey:@"url"];
+    NSInteger itag = [[candidate objectForKey:@"itag"] integerValue];
+    BOOL muxed = [[candidate objectForKey:@"muxed"] boolValue];
+    NSInteger kbps = [[candidate objectForKey:@"kbps"] integerValue];
+    [self probeStreamURL:url client:bridgeID userAgent:LTBrowserUserAgent
+              completion:^(BOOL playable, NSString *reason) {
+        if (playable) {
+            NSTimeInterval elapsed = [[NSDate date] timeIntervalSince1970] - started;
+            [self recordBridgeSuccess:server latency:elapsed];
+            NSString *mime = [candidate objectForKey:@"mime"] ?: @"";
+            self.lastFormatInfo = @{
+                @"videoId": videoId,
+                @"clientName": bridgeID,
+                @"itag": @(itag),
+                @"mimeType": mime,
+                @"bitrate": @(kbps * 1000),
+                @"audioSampleRate": @"",
+                @"muxed": @(muxed),
+            };
+            self.lastStreamClientName = bridgeID;
+            self.lastStreamUserAgent = LTBrowserUserAgent;
+            LTLog(@"BRIDGE ok %@ videoId=%@ itag=%d muxed=%d kbps=%d latency=%.2fs url=%@",
+                  bridgeID, videoId, (int)itag, (int)muxed, (int)kbps, elapsed, url);
+            if (completion) completion(url, muxed, kbps, nil);
+            return;
+        }
+        LTLog(@"BRIDGE candidate refused %@ videoId=%@ itag=%d reason=%@ url=%@",
+              bridgeID, videoId, (int)itag, reason ?: @"no response", url);
+        [self tryBridgeCandidates:candidates
+                           server:server
+                         bridgeID:bridgeID
+                          videoId:videoId
+                          started:started
+                            index:index + 1
+                       lastReason:reason ?: @"no response"
+                       completion:completion];
     }];
 }
 

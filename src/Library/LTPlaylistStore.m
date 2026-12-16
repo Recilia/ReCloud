@@ -973,7 +973,12 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
                                                             cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
                                                         timeoutInterval:120.0];
     [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
-    [request setValue:LTBrowserUserAgent forHTTPHeaderField:@"User-Agent"];
+    NSString *streamUserAgent = [[LTYouTubeClient sharedClient] lastStreamUserAgent];
+    [request setValue:(streamUserAgent.length ? streamUserAgent : LTBrowserUserAgent)
+   forHTTPHeaderField:@"User-Agent"];
+    // Media requests never carry the app's YouTube account cookies, whether
+    // the URL came from a direct client or a playback bridge.
+    [request setHTTPShouldHandleCookies:NO];
     self.downloadData = [NSMutableData data];
     self.downloadHTTPStatus = 0;
     self.downloadConnection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:YES];

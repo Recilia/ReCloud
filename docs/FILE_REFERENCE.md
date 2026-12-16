@@ -190,10 +190,36 @@ chain IOS_PRODUCER → VISIONOS → IOS → ANDROID_VR → ANDROID, preferring a
 141/140/139 (256/128/48 kbps) and falling back to the muxed itag 18, recording `lastFormatInfo` and
 the minting client's name/User-Agent). Before a candidate URL is handed to the player it is proved
 with `probeStreamURL:client:userAgent:completion:` — the same open-ended ranged GET, client
-User-Agent and no cookies that the download will use. A client whose media is refused therefore
-falls through to the next source instead of committing the download to a URL that answers 403); lyrics (caption track discovery via
-the player response, the watch page's `ytInitialPlayerResponse` scrape, and caption text download
-with XML/JSON/VTT parsers; plus `fetchTimedLyricsForVideoId:`/`fetchLyricsForVideo:` using the
+User-Agent and no cookies that the download will use; a response whose MIME is `text/*`, JSON or
+HTML is treated as an error page, not media. A client whose media is refused therefore falls
+through to the next source instead of committing the download to a URL that answers 403.
+
+**Playback bridges (failover).** `streamURLForVideo:excludingSources:completion:` also has an
+in-memory health/source manager. `LTBridgeServers()` lists Invidious (`/api/v1/videos/<id>?fields=adaptiveFormats&local=true`)
+and Piped (`/streams/<id>`) endpoints. `invidiousCandidatesFromJSON:` picks proxied audio/mp4
+formats in 141/140/139 order (plus muxed itag 18 from `formatStreams` when present), and
+`pipedCandidatesFromJSON:` picks `audioStreams` audio/mp4 itags in the same order and falls back to
+the proxied muxed itag 18 in `videoStreams`. Each candidate is probed with the same browser UA, open
+Range request and no cookies before being returned; `LTBridgeSourcePrefix` IDs
+(`BRIDGE:invidious:<host>` / `BRIDGE:piped:<host>`) are recorded in `lastStreamClientName` and the
+matching `LTBrowserUserAgent` in `lastStreamUserAgent`. Direct clients stay first while healthy;
+once all direct attempts in a fetch fail, `recordDirectFailure` applies an exponential cooldown
+(2 min, up to 15 min) and `recordDirectSuccess` clears it. Bridges keep per-server EWMA latency,
+failure counts and cooldowns in `bridgeHealth`; `rankedBridgeServers` sorts ready/proven/fastest
+first and pushes cooling servers to the back, while still attempting them during failover.
+`bridgeGET:completion:` uses an `NSOperationQueue` (`LTBridgeQueue()`) for parsing large Invidious
+JSON off the main thread and sends only `User-Agent` and `Accept`, with
+`HTTPShouldHandleCookies = NO` and no `Cookie`/`Authorization` headers, so account credentials can
+never leak to a bridge. `noteStreamSourceFailed:` feeds download/probe failures back into the health
+tables. Browsing, search, lyrics and account calls remain direct to YouTube; only playback URLs use
+the bridges. `streamURLForVideo:completion:` and `streamURLForVideo:excludingClient:completion:` are
+thin wrappers over the multi-source exclusion set; if every source is excluded the exclusion set is
+ignored so the cycle restarts. The `LTStreamProbe` helper rejects 200/206 responses whose MIME is
+`text/*`, JSON or HTML so an error page is never handed to the player.
+
+The client also handles lyrics (caption track discovery via the player response, the watch page's
+`ytInitialPlayerResponse` scrape, and caption text download with XML/JSON/VTT parsers; plus
+`fetchTimedLyricsForVideoId:`/`fetchLyricsForVideo:` using the
 YouTube Music lyrics browse response for timestamped or plain lyrics with source attribution); and
 `trackMetadataForVideoId:` (title/artist/duration/thumbnail via `next`). It also provides async
 image loading with an `NSCache` and a disk cache, plus thumbnail URL upgraders
@@ -335,7 +361,16 @@ uses `AVAudioPlayer` for audio streams and `AVPlayer` for muxed video itag 18 (`
 loads sources in order: an already-downloaded local file (`loadLocalFileAtPath:`), a cached muxed
 file (`loadMuxedFileAtURL:`), or streaming — either direct progressive download into a temp file via
 an `NSURLConnection` delegate chain (`downloadAndPlayURL:videoId:`) that begins playback from the
-buffered file. It resolves stream URLs through `LTYouTubeClient.streamURLForVideo:`, records the
+buffered file. It resolves stream URLs through
+`LTYouTubeClient.streamURLForVideo:excludingSources:completion:`, passing the set of direct/bridge
+source IDs that already failed for this track (`excludedStreamSources`, reset on a new track), and
+records the chosen source in `currentStreamSource`. Every post-fetch failure path calls
+`markCurrentStreamSourceFailed`, which excludes that source for the track and reports it to
+`noteStreamSourceFailed:` so the next retry moves to the next ranked source (direct clients cool
+down and bridge servers re-rank); offline files have no current source and are not charged.
+`downloadAndPlayURL:videoId:` sends the minting source's `lastStreamUserAgent`, an open Range, and
+`HTTPShouldHandleCookies = NO` so neither direct googlevideo nor bridge media ever receives account
+cookies. It records the
 kbps bitrate for the settings counter, updates `MPNowPlayingInfoCenter` and artwork
 (`updateNowPlayingInfo`, `loadNowPlayingArtworkForTrack:`), configures the audio session, handles
 interruptions/backgrounding with resume, tracks listened time for stats (`statsTick:`,

@@ -41,6 +41,21 @@ YouTube's unofficial InnerTube API for browsing, search, playback and library ac
 - [TLSFix](https://github.com/nfzerox/TLSFix) installed and enabled for this app. It keeps the
   bundle id `com.legacymusic.app`, so an existing AN Legacy TLSFix entry keeps working. Legacy iOS
   ships outdated TLS that fails against modern HTTPS endpoints.
+- On iOS 6, also install the modern root certificate bundle from
+  [tlsroot.litten.ca](https://tlsroot.litten.ca/). TLSFix supplies the modern TLS/cipher support but
+  still validates against the system trust store. Playback bridge hosts use Let's Encrypt
+  certificates, so without the current roots they fail the trust check.
+
+## Playback
+
+Playback prefers YouTube's direct InnerTube clients while they are healthy. If every direct client's
+stream URL is refused (for example HTTP 403 from googlevideo on a carrier network), the app
+automatically fails over to Invidious/Piped playback bridges, probes each candidate with the exact
+ranged media request, and keeps cycling through the remaining ranked servers until one plays. Server
+health and latency are tracked in memory: the quickest working bridge is preferred, a failing one is
+cooled down and moved behind the others, and direct playback is retried after a cooldown so it takes
+over again once healthy. Bridge requests never send the app's account cookies or auth headers.
+Browsing, search, sign-in and library calls always go directly to YouTube.
 
 ## Building
 
@@ -60,14 +75,14 @@ Downloads folder.
 
 ## Signing in
 
-1. On a computer, open `music.youtube.com` and sign in.
-2. Open DevTools -> **Network**, right-click any request and choose **Copy -> Copy as cURL**.
-3. On the iPhone, open **Settings -> Account -> Paste a new cookie**, paste the block, and tap
-   **Save**.
+1. On a computer, open `music.youtube.com` in a desktop browser and sign in.
+2. Open DevTools -> **Network**, select a request, open **Request Headers**, find `cookie`, and
+   right-click the value -> **Copy value**.
+3. On the iPhone, open **Settings -> Account -> Cookies Sign-In** (or **Paste a new cookie**), paste
+   the value, and tap **Save**. A full `Cookie:` header or `cookies.txt` export also works.
 
-The app extracts the cookies itself; a plain `Cookie:` header or a `cookies.txt` export also works.
 Keep the phone on the same Wi-Fi network as the computer while signing in, because Google ties the
-session to the originating network.
+session to the originating network and IP address.
 
 ## Syncing between two phones
 
@@ -85,7 +100,7 @@ versions differ, the sync is refused.
   Size, theme
 - **Data management** - Offline Downloads, Sync with Another Phone, Refresh Metadata & Artwork,
   Create Rein Mini Instance, Clear Offline Downloads
-- **Credits / Branding** - project credits (Rein, iReaching), Exelorent and Discord `@s.tyx`
+- **Credits** - Developers/credits section
 
 ## Project layout
 
@@ -113,8 +128,7 @@ The root keeps `Makefile`, `control`, `README.md` and `LICENSE`.
 
 - **Rein** - developer
 - **iReaching** - developer
-- **Exelorent** - branding
-- **Discord `@s.tyx`** - branding
+- **Exelorent** - developer
 
 ## License
 
