@@ -195,12 +195,18 @@ HTML is treated as an error page, not media. A client whose media is refused the
 through to the next source instead of committing the download to a URL that answers 403.
 
 **Playback bridges (failover).** `streamURLForVideo:excludingSources:completion:` also has an
-in-memory health/source manager. `LTBridgeServers()` lists Invidious (`/api/v1/videos/<id>?fields=adaptiveFormats&local=true`)
-and Piped (`/streams/<id>`) endpoints. `invidiousCandidatesFromJSON:` picks proxied audio/mp4
-formats in 141/140/139 order (plus muxed itag 18 from `formatStreams` when present), and
-`pipedCandidatesFromJSON:` picks `audioStreams` audio/mp4 itags in the same order and falls back to
-the proxied muxed itag 18 in `videoStreams`. Each candidate is probed with the same browser UA, open
-Range request and no cookies before being returned; `LTBridgeSourcePrefix` IDs
+in-memory health/source manager. `LTBridgeServers()` lists Invidious and Piped endpoints. For
+Invidious, `tryBridgeServer:videoId:completion:` asks `latest_version?id=<id>&itag=<140|139|18>&local=true`
+first (the YTM Legacy method): the instance re-resolves a fresh media URL and answers with a 307 to
+the media host, so an expired URL or a URL minted for another client does not fail the track. Only
+if all `latest_version` itags are refused does it fall back to `/api/v1/videos/<id>?local=true`
+(`invidiousCandidatesFromJSON:` picks proxied audio/mp4 formats in 141/140/139 order plus muxed itag
+18 from `formatStreams`). Piped uses `/streams/<id>` and `pipedCandidatesFromJSON:` picks
+`audioStreams` audio/mp4 itags in the same order and falls back to the proxied muxed itag 18 in
+`videoStreams`. `LTStreamProbe` re-applies `Range: bytes=0-`, the minting User-Agent and cookie-free
+mode across redirects, as do the player and offline downloader, because a hop that drops them
+turns a playable `latest_version` redirect into a 403. Each candidate is probed with the same
+browser UA, open Range request and no cookies before being returned; `LTBridgeSourcePrefix` IDs
 (`BRIDGE:invidious:<host>` / `BRIDGE:piped:<host>`) are recorded in `lastStreamClientName` and the
 matching `LTBrowserUserAgent` in `lastStreamUserAgent`. Direct clients stay first while healthy;
 once all direct attempts in a fetch fail, `recordDirectFailure` applies an exponential cooldown

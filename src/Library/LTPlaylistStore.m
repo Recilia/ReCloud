@@ -42,6 +42,8 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 @property (nonatomic, strong) NSURLConnection *downloadConnection;
 @property (nonatomic, strong) NSMutableData *downloadData;
 @property (nonatomic, copy) NSString *downloadingVideoId;
+// The exact User-Agent that opened the download, so redirects keep it.
+@property (nonatomic, copy) NSString *downloadUserAgent;
 @property (nonatomic, strong) LTTrack *downloadingTrack;
 @property (nonatomic, assign) BOOL downloadingMuxed;
 @property (nonatomic, assign) NSInteger downloadHTTPStatus;
@@ -974,6 +976,7 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
                                                         timeoutInterval:120.0];
     [request setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
     NSString *streamUserAgent = [[LTYouTubeClient sharedClient] lastStreamUserAgent];
+    self.downloadUserAgent = streamUserAgent;
     [request setValue:(streamUserAgent.length ? streamUserAgent : LTBrowserUserAgent)
    forHTTPHeaderField:@"User-Agent"];
     // Media requests never carry the app's YouTube account cookies, whether
@@ -1137,6 +1140,20 @@ NSString *const LTRecentsDidChangeNotification = @"LTRecentsDidChangeNotificatio
 }
 
 #pragma mark - NSURLConnectionDataDelegate
+
+// Invidious latest_version answers 307 to a different media host; keep the
+// open-ended Range, the bridge User-Agent and cookie-free mode across hops.
+- (NSURLRequest *)connection:(NSURLConnection *)connection
+             willSendRequest:(NSURLRequest *)request
+            redirectResponse:(NSURLResponse *)redirectResponse {
+    if (connection != self.downloadConnection || !redirectResponse) return request;
+    NSMutableURLRequest *next = [request mutableCopy];
+    NSString *agent = self.downloadUserAgent;
+    if (agent.length) [next setValue:agent forHTTPHeaderField:@"User-Agent"];
+    [next setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
+    [next setHTTPShouldHandleCookies:NO];
+    return next;
+}
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     [self.downloadData setLength:0];

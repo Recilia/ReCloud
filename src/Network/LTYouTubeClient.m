@@ -252,11 +252,15 @@ static NSDictionary *LTBridgeCandidate(id url, NSInteger itag, NSInteger kbps,
 - (void)recordBridgeFailure:(NSDictionary *)server;
 - (void)bridgeGET:(NSString *)urlString
        completion:(void (^)(id json, NSInteger status, NSError *error))completion;
+- (NSArray *)invidiousLatestVersionCandidatesForVideoId:(NSString *)videoId base:(NSString *)base;
 - (NSArray *)invidiousCandidatesFromJSON:(id)json;
 - (NSArray *)pipedCandidatesFromJSON:(id)json;
 - (void)tryBridgeServer:(NSDictionary *)server
                  videoId:(NSString *)videoId
               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
+- (void)tryBridgeJSONForServer:(NSDictionary *)server
+                       videoId:(NSString *)videoId
+                    completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion;
 - (void)tryBridgeCandidates:(NSArray *)candidates
                      server:(NSDictionary *)server
                    bridgeID:(NSString *)bridgeID
@@ -336,8 +340,9 @@ static BOOL LTIsManagedArtFileName(NSString *name) {
 // accept a small bounded range but refuse the open-ended one, and a probe with
 // friendlier headers proves nothing about the download that follows.
 @interface LTStreamProbe : NSObject <NSURLConnectionDataDelegate>
-@property (nonatomic, copy) void (^completion)(BOOL playable, NSString *reason);
+@property (nonatomic, copy) void (^completion)(BOOL playable, NSString *resolvedURL, NSString *reason);
 @property (nonatomic, strong) NSURLConnection *connection;
+@property (nonatomic, strong) NSURLRequest *originalRequest;
 - (void)startWithRequest:(NSURLRequest *)request;
 @end
 
@@ -353,18 +358,35 @@ static NSMutableSet *LTStreamProbes(void) {
 @implementation LTStreamProbe
 
 - (void)startWithRequest:(NSURLRequest *)request {
+    self.originalRequest = request;
     @synchronized(LTStreamProbes()) { [LTStreamProbes() addObject:self]; }
     self.connection = [[LTConnectionClass() alloc] initWithRequest:request delegate:self startImmediately:NO];
     [self.connection scheduleInRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     [self.connection start];
 }
 
-- (void)finishPlayable:(BOOL)playable reason:(NSString *)reason {
-    void (^done)(BOOL, NSString *) = self.completion;
+// Invidious answers latest_version with a 307 to a different media host. A
+// redirect that drops the Range or the minting User-Agent would make a playable
+// URL look refused (and then fail the real download the same way), so re-apply
+// both to every hop.
+- (NSURLRequest *)connection:(NSURLConnection *)connection
+             willSendRequest:(NSURLRequest *)request
+            redirectResponse:(NSURLResponse *)redirectResponse {
+    if (!redirectResponse) return request;
+    NSMutableURLRequest *next = [request mutableCopy];
+    NSString *agent = [self.originalRequest valueForHTTPHeaderField:@"User-Agent"];
+    if (agent.length) [next setValue:agent forHTTPHeaderField:@"User-Agent"];
+    [next setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
+    [next setHTTPShouldHandleCookies:NO];
+    return next;
+}
+
+- (void)finishPlayable:(BOOL)playable resolvedURL:(NSString *)resolvedURL reason:(NSString *)reason {
+    void (^done)(BOOL, NSString *, NSString *) = self.completion;
     self.completion = nil;
     @synchronized(LTStreamProbes()) { [LTStreamProbes() removeObject:self]; }
     dispatch_async(dispatch_get_main_queue(), ^{
-        if (done) done(playable, reason);
+        if (done) done(playable, resolvedURL, reason);
     });
 }
 
@@ -380,19 +402,23 @@ static NSMutableSet *LTStreamProbes(void) {
                       [mime rangeOfString:@"html"].location != NSNotFound);
     BOOL statusOK = (statusCode == 200 || statusCode == 206);
     if (statusOK && !errorPage) {
-        [self finishPlayable:YES reason:nil];
+        // The URL that actually answered is what the player should download:
+        // for Invidious latest_version that is the media host the 307 pointed
+        // to, so the player does not have to repeat the redirect.
+        NSString *finalURL = [[response URL] absoluteString];
+        [self finishPlayable:YES resolvedURL:(finalURL.length ? finalURL : nil) reason:nil];
     } else if (statusOK) {
-        [self finishPlayable:NO reason:[NSString stringWithFormat:@"unexpected content %@",
+        [self finishPlayable:NO resolvedURL:nil reason:[NSString stringWithFormat:@"unexpected content %@",
                                        mime.length ? mime : @"unknown"]];
     } else {
-        [self finishPlayable:NO reason:[NSString stringWithFormat:@"HTTP %ld", (long)statusCode]];
+        [self finishPlayable:NO resolvedURL:nil reason:[NSString stringWithFormat:@"HTTP %ld", (long)statusCode]];
     }
 }
 
 - (void)connection:(NSURLConnection *)connection didFailWithError:(NSError *)error {
     [connection cancel];
     self.connection = nil;
-    [self finishPlayable:NO reason:error.localizedDescription ?: @"no response"];
+    [self finishPlayable:NO resolvedURL:nil reason:error.localizedDescription ?: @"no response"];
 }
 
 - (void)connection:(NSURLConnection *)connection didReceiveData:(NSData *)data {
@@ -1905,9 +1931,71 @@ static NSMutableSet *LTStreamProbes(void) {
     return candidates;
 }
 
+// Invidious can mint a fresh media URL for one itag without returning the whole
+// video JSON. This is the method YTM Legacy uses: ask the instance for
+// latest_version, which re-resolves the stream at request time and redirects to
+// a URL the instance is serving now. It survives expired URLs and instances
+// whose /api/v1/videos response is incomplete or refuses the embedded URL.
+- (NSArray *)invidiousLatestVersionCandidatesForVideoId:(NSString *)videoId base:(NSString *)base {
+    NSMutableArray *candidates = [NSMutableArray array];
+    if (!videoId.length || !base.length) return candidates;
+    NSString *encodedId = [videoId stringByAddingPercentEscapesUsingEncoding:NSUTF8StringEncoding] ?: videoId;
+    // 140 and 139 are the formats Invidious reliably serves through
+    // latest_version; muxed 18 is the last resort for instances that support
+    // it (the probe rejects the HTTP 400 the others answer quickly).
+    NSArray *itags = @[@140, @139, @18];
+    for (NSNumber *itagNumber in itags) {
+        NSInteger itag = [itagNumber integerValue];
+        NSString *url = [NSString stringWithFormat:@"%@/latest_version?id=%@&itag=%ld&local=true",
+                         base, encodedId, (long)itag];
+        BOOL muxed = (itag == 18);
+        NSString *mime = muxed ? @"video/mp4" : @"audio/mp4";
+        NSDictionary *candidate = LTBridgeCandidate(url, itag,
+            [self audioBitrateKbpsForItag:itag], muxed, mime);
+        if (candidate) [candidates addObject:candidate];
+    }
+    return candidates;
+}
+
 - (void)tryBridgeServer:(NSDictionary *)server
                  videoId:(NSString *)videoId
               completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
+    NSString *kind = [server objectForKey:@"kind"];
+    NSString *base = [server objectForKey:@"base"];
+    NSString *bridgeID = LTBridgeSourceID(server);
+    if ([kind isEqualToString:LTBridgeKindInvidious]) {
+        NSArray *fresh = [self invidiousLatestVersionCandidatesForVideoId:videoId base:base];
+        if (fresh.count) {
+            NSTimeInterval started = [[NSDate date] timeIntervalSince1970];
+            LTLog(@"BRIDGE latest %@ videoId=%@ candidates=%d", bridgeID, videoId, (int)fresh.count);
+            [self tryBridgeCandidates:fresh
+                               server:server
+                             bridgeID:bridgeID
+                              videoId:videoId
+                              started:started
+                                index:0
+                           lastReason:nil
+                           completion:^(NSString *streamURL, BOOL muxed, NSInteger kbps, NSError *error) {
+                if (streamURL.length) {
+                    if (completion) completion(streamURL, muxed, kbps, nil);
+                    return;
+                }
+                LTLog(@"BRIDGE latest exhausted %@ videoId=%@: %@", bridgeID, videoId,
+                      error.localizedDescription ?: @"no stream");
+                // The instance may not implement latest_version, or it may only
+                // list the stream in its JSON. Try the format list before
+                // declaring the server unusable.
+                [self tryBridgeJSONForServer:server videoId:videoId completion:completion];
+            }];
+            return;
+        }
+    }
+    [self tryBridgeJSONForServer:server videoId:videoId completion:completion];
+}
+
+- (void)tryBridgeJSONForServer:(NSDictionary *)server
+                       videoId:(NSString *)videoId
+                    completion:(void (^)(NSString *streamURL, BOOL muxedStream, NSInteger audioBitrateKbps, NSError *error))completion {
     NSString *kind = [server objectForKey:@"kind"];
     NSString *base = [server objectForKey:@"base"];
     NSString *host = [server objectForKey:@"host"];
@@ -1916,8 +2004,9 @@ static NSMutableSet *LTStreamProbes(void) {
     NSString *urlString = nil;
     if ([kind isEqualToString:LTBridgeKindInvidious]) {
         // local=true asks Invidious to proxy the media through the instance so
-        // the URL is not tied to one client IP / IPv6 route.
-        urlString = [NSString stringWithFormat:@"%@/api/v1/videos/%@?fields=adaptiveFormats&local=true",
+        // the URL is not tied to one client IP / IPv6 route. The full object is
+        // requested because the muxed itag 18 fallback lives in formatStreams.
+        urlString = [NSString stringWithFormat:@"%@/api/v1/videos/%@?local=true",
                      base, encodedId];
     } else {
         urlString = [NSString stringWithFormat:@"%@/streams/%@", base, encodedId];
@@ -1981,8 +2070,11 @@ static NSMutableSet *LTStreamProbes(void) {
     BOOL muxed = [[candidate objectForKey:@"muxed"] boolValue];
     NSInteger kbps = [[candidate objectForKey:@"kbps"] integerValue];
     [self probeStreamURL:url client:bridgeID userAgent:LTBrowserUserAgent
-              completion:^(BOOL playable, NSString *reason) {
+              completion:^(BOOL playable, NSString *resolvedURL, NSString *reason) {
         if (playable) {
+            // latest_version redirects to the media host; hand the player the
+            // URL that just answered so it does not need to repeat the hop.
+            NSString *playableURL = resolvedURL.length ? resolvedURL : url;
             NSTimeInterval elapsed = [[NSDate date] timeIntervalSince1970] - started;
             [self recordBridgeSuccess:server latency:elapsed];
             NSString *mime = [candidate objectForKey:@"mime"] ?: @"";
@@ -1997,9 +2089,9 @@ static NSMutableSet *LTStreamProbes(void) {
             };
             self.lastStreamClientName = bridgeID;
             self.lastStreamUserAgent = LTBrowserUserAgent;
-            LTLog(@"BRIDGE ok %@ videoId=%@ itag=%d muxed=%d kbps=%d latency=%.2fs url=%@",
-                  bridgeID, videoId, (int)itag, (int)muxed, (int)kbps, elapsed, url);
-            if (completion) completion(url, muxed, kbps, nil);
+            LTLog(@"BRIDGE ok %@ videoId=%@ itag=%d muxed=%d kbps=%d latency=%.2fs url=%@ resolved=%@",
+                  bridgeID, videoId, (int)itag, (int)muxed, (int)kbps, elapsed, url, playableURL);
+            if (completion) completion(playableURL, muxed, kbps, nil);
             return;
         }
         LTLog(@"BRIDGE candidate refused %@ videoId=%@ itag=%d reason=%@ url=%@",
@@ -2023,7 +2115,7 @@ static NSMutableSet *LTStreamProbes(void) {
 - (void)probeStreamURL:(NSString *)urlString
                 client:(NSString *)clientName
              userAgent:(NSString *)userAgent
-            completion:(void (^)(BOOL playable, NSString *reason))completion {
+            completion:(void (^)(BOOL playable, NSString *resolvedURL, NSString *reason))completion {
     (void)clientName;
     NSMutableURLRequest *request =
         [LTMutableURLRequestClass() requestWithURL:[NSURL URLWithString:urlString]
@@ -2121,7 +2213,7 @@ static NSMutableSet *LTStreamProbes(void) {
             // recorded until the probe proves this URL is actually served.
             NSString *agent = LTPath(context, @"client", @"userAgent", nil);
             NSInteger itag = [[best objectForKey:@"itag"] intValue];
-            [self probeStreamURL:url client:clientName userAgent:agent completion:^(BOOL playable, NSString *reason) {
+            [self probeStreamURL:url client:clientName userAgent:agent completion:^(BOOL playable, NSString *resolvedURL, NSString *reason) {
                 if (!playable) {
                     NSLog(@"LTYouTubeClient: %@ handed back a stream URL it refuses (%@) for videoId=%@",
                           clientName, reason, videoId);
@@ -2136,8 +2228,10 @@ static NSMutableSet *LTStreamProbes(void) {
                 }
                 self.lastStreamClientName = clientName;
                 self.lastStreamUserAgent = agent;
-                LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@", clientName, (int)itag, (int)kbps, muxed, videoId, hasN, url);
-                if (completion) completion(url, muxed, kbps, nil);
+                NSString *playableURL = resolvedURL.length ? resolvedURL : url;
+                LTLog(@"STREAM client=%@ itag=%d kbps=%d muxed=%d videoId=%@ hasN=%d fullurl=%@",
+                      clientName, (int)itag, (int)kbps, muxed, videoId, hasN, playableURL);
+                if (completion) completion(playableURL, muxed, kbps, nil);
             }];
         } else {
             NSLog(@"LTYouTubeClient: no playable stream found for videoId=%@", videoId);

@@ -51,7 +51,9 @@ YouTube's unofficial InnerTube API for browsing, search, playback and library ac
 Playback prefers YouTube's direct InnerTube clients while they are healthy. If every direct client's
 stream URL is refused (for example HTTP 403 from googlevideo on a carrier network), the app
 automatically fails over to Invidious/Piped playback bridges, probes each candidate with the exact
-ranged media request, and keeps cycling through the remaining ranked servers until one plays. Server
+ranged media request, and keeps cycling through the remaining ranked servers until one plays.
+Invidious is asked for `latest_version` (fresh media URL by itag, re-resolved at playback time) before
+falling back to its video JSON. Server
 health and latency are tracked in memory: the quickest working bridge is preferred, a failing one is
 cooled down and moved behind the others, and direct playback is retried after a cooldown so it takes
 over again once healthy. Bridge requests never send the app's account cookies or auth headers.

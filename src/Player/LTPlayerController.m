@@ -68,6 +68,9 @@ static MPMediaItemArtwork *LTArtworkForImage(UIImage *image) {
 @property (nonatomic, strong) NSURLConnection *streamConnection;
 @property (nonatomic, strong) NSMutableData *streamData;
 @property (nonatomic, copy) NSString *streamVideoId;
+// The exact User-Agent that opened the stream, so a redirect keeps it even if
+// another source starts before this connection follows its hop.
+@property (nonatomic, copy) NSString *streamUserAgent;
 @property (nonatomic, assign) NSInteger streamHTTPStatus;
 // Full size of the track as announced by Content-Range/Content-Length; a body
 // that stops before this is a truncated download, not a playable file.
@@ -1190,6 +1193,7 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
     // Either mismatch makes a good URL answer 403.
     [request setHTTPShouldHandleCookies:NO];
     NSString *streamUserAgent = [[LTYouTubeClient sharedClient] lastStreamUserAgent];
+    self.streamUserAgent = streamUserAgent;
     if (streamUserAgent.length) {
         [request setValue:streamUserAgent forHTTPHeaderField:@"User-Agent"];
     }
@@ -1200,6 +1204,22 @@ static const NSTimeInterval LTTransientRetryMaxDelay = 30.0;
 }
 
 #pragma mark - NSURLConnectionDataDelegate
+
+// Invidious latest_version answers 307 to a different media host. The download
+// must keep the open-ended Range, the bridge User-Agent and cookie-free mode on
+// every hop, or a URL that probed as playable answers 403 on the redirect.
+- (NSURLRequest *)connection:(NSURLConnection *)connection
+             willSendRequest:(NSURLRequest *)request
+            redirectResponse:(NSURLResponse *)redirectResponse {
+    if (connection != self.streamConnection) return request;
+    if (!redirectResponse) return request;
+    NSMutableURLRequest *next = [request mutableCopy];
+    NSString *agent = self.streamUserAgent;
+    if (agent.length) [next setValue:agent forHTTPHeaderField:@"User-Agent"];
+    [next setValue:@"bytes=0-" forHTTPHeaderField:@"Range"];
+    [next setHTTPShouldHandleCookies:NO];
+    return next;
+}
 
 - (void)connection:(NSURLConnection *)connection didReceiveResponse:(NSURLResponse *)response {
     if (connection != self.streamConnection) return;
